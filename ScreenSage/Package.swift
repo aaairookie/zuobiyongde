@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "ScreenSage",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v14)],
     products: [
         .executable(name: "ScreenSage", targets: ["ScreenSage"])
     ],
