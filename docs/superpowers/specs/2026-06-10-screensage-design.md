@@ -287,7 +287,7 @@ struct ModelConfig: Codable {
 
 ## 8. 技术约束
 
-- 最低系统版本：macOS 13.0（Ventura）；NLEmbedding 最优路径需要 15.0；BM25 兜底 10.15+
+- 最低系统版本：macOS 14.0（Sonoma）；NLEmbedding 最优路径需要 15.0；BM25 兜底 10.15+
 - 开发语言：Swift 5.9+
 - UI 框架：SwiftUI
 - 构建工具：Xcode 16+ 或 `swift build`

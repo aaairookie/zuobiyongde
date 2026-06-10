@@ -1,5 +1,8 @@
 import Foundation
 import SQLite3
+import PDFKit
+import NaturalLanguage
+import AppKit
 
 // MARK: - KBError
 
@@ -301,7 +304,7 @@ private extension Character {
 // MARK: - KnowledgeStore
 
 final class KnowledgeStore {
-    private var db: OpaquePointer?
+    var db: OpaquePointer?
     private var retriever = BM25Retriever()
     private var chunkIDByIndex: [String] = []
     private var metadataByChunkID: [String: [String: String]] = [:]
@@ -389,6 +392,14 @@ final class KnowledgeStore {
         CREATE INDEX IF NOT EXISTS idx_chunks_kb_id ON chunks(kb_id);
         """
         try execRaw(sql: sql)
+
+        // Add embedding column if not present (migration)
+        let alterSQL = "ALTER TABLE chunks ADD COLUMN embedding BLOB;"
+        do {
+            try execRaw(sql: alterSQL)
+        } catch {
+            // Column already exists — ignore
+        }
     }
 
     private func detectLanguage(_ text: String) -> DocumentLanguage {
@@ -451,3 +462,196 @@ final class KnowledgeStore {
 
 /// SQLITE_TRANSIENT: tells SQLite to copy the string
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+// MARK: - Embedding Provider Protocol
+
+protocol EmbeddingProvider {
+    func embed(_ text: String) async throws -> [Float]
+}
+
+// MARK: - Native Embedding (macOS 15+)
+
+@available(macOS 15.0, *)
+struct NativeEmbeddingProvider: EmbeddingProvider {
+    func embed(_ text: String) async throws -> [Float] {
+        guard let embedding = NLEmbedding.sentenceEmbedding(for: .english) else {
+            throw KBError.embeddingError("NLEmbedding not available")
+        }
+        guard let vector = embedding.vector(for: text) else {
+            throw KBError.embeddingError("Failed to create vector")
+        }
+        return vector.map { Float($0) }
+    }
+}
+
+// MARK: - OpenAI Embedding API Fallback
+
+struct OpenAIEmbeddingProvider: EmbeddingProvider {
+    let apiKey: String
+    let model: String
+
+    func embed(_ text: String) async throws -> [Float] {
+        let url = URL(string: "https://api.openai.com/v1/embeddings")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = ["model": model, "input": text]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse,
+              httpResponse.statusCode == 200 else {
+            throw KBError.embeddingError("OpenAI API error")
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let dataArr = json["data"] as? [[String: Any]],
+              let embedding = dataArr.first?["embedding"] as? [Double] else {
+            throw KBError.embeddingError("Invalid response format")
+        }
+        return embedding.map { Float($0) }
+    }
+}
+
+// MARK: - Embedding Manager
+
+final class EmbeddingManager {
+    private let store: KnowledgeStore
+    private var provider: EmbeddingProvider?
+    private(set) var currentTier: String = "bm25"
+
+    init(store: KnowledgeStore) {
+        self.store = store
+    }
+
+    func configureNative() throws {
+        guard #available(macOS 15.0, *) else {
+            throw KBError.embeddingError("macOS 15+ required for native embeddings")
+        }
+        self.provider = NativeEmbeddingProvider()
+        self.currentTier = "native"
+    }
+
+    func configureOpenAI(key: String, model: String = "text-embedding-3-small") {
+        self.provider = OpenAIEmbeddingProvider(apiKey: key, model: model)
+        self.currentTier = "openai"
+    }
+
+    func searchWithEmbedding(query: String, topK: Int = 5) async throws -> [SearchResult] {
+        guard let provider = provider else {
+            // Fallback to BM25
+            return try await store.search(query: query, topK: topK)
+        }
+        let queryVector = try await provider.embed(query)
+        let allChunks = try store.allChunksWithEmbeddings()
+        var scored: [(chunk: String, metadata: [String: String], score: Float)] = []
+        for chunk in allChunks {
+            guard let emb = chunk.embedding, !emb.isEmpty else { continue }
+            let similarity = cosineSimilarity(queryVector, emb)
+            if similarity > 0.3 {
+                scored.append((chunk.content, chunk.metadata, similarity))
+            }
+        }
+        return scored
+            .sorted { $0.score > $1.score }
+            .prefix(topK)
+            .map { SearchResult(content: $0.chunk, score: Double($0.score), metadata: $0.metadata) }
+    }
+
+    private func cosineSimilarity(_ a: [Float], _ b: [Float]) -> Float {
+        guard a.count == b.count, !a.isEmpty else { return 0 }
+        var dot: Float = 0, normA: Float = 0, normB: Float = 0
+        for i in 0..<a.count {
+            dot += a[i] * b[i]
+            normA += a[i] * a[i]
+            normB += b[i] * b[i]
+        }
+        guard normA > 0, normB > 0 else { return 0 }
+        return dot / (sqrt(normA) * sqrt(normB))
+    }
+}
+
+// MARK: - KnowledgeStore Extensions
+
+extension KnowledgeStore {
+    struct ChunkWithEmbedding {
+        let content: String
+        let embedding: [Float]?
+        let metadata: [String: String]
+    }
+
+    func allChunksWithEmbeddings() throws -> [ChunkWithEmbedding] {
+        var results: [ChunkWithEmbedding] = []
+        let sql = "SELECT content, embedding, metadata FROM chunks;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return results }
+        defer { sqlite3_finalize(stmt) }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let content = String(cString: sqlite3_column_text(stmt, 0))
+            var embedding: [Float]?
+            if let blob = sqlite3_column_blob(stmt, 1) {
+                let count = sqlite3_column_bytes(stmt, 1) / Int32(MemoryLayout<Float>.size)
+                if count > 0 {
+                    let ptr = blob.bindMemory(to: Float.self, capacity: Int(count))
+                    embedding = Array(UnsafeBufferPointer(start: ptr, count: Int(count)))
+                }
+            }
+            let metadataStr = String(cString: sqlite3_column_text(stmt, 2))
+            let metadata = (try? JSONDecoder().decode([String: String].self,
+                from: metadataStr.data(using: .utf8)!)) ?? [:]
+            results.append(ChunkWithEmbedding(content: content, embedding: embedding, metadata: metadata))
+        }
+        return results
+    }
+
+    func updateEmbedding(chunkID: String, vector: [Float]) throws {
+        let vectorData = vector.withUnsafeBytes { Data($0) }
+        let sql = "UPDATE chunks SET embedding = ? WHERE id = ?;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw KBError.databaseError("Failed to prepare embedding update")
+        }
+        defer { sqlite3_finalize(stmt) }
+        vectorData.withUnsafeBytes { ptr in
+            _ = sqlite3_bind_blob(stmt, 1, ptr.baseAddress, Int32(vectorData.count), nil)
+        }
+        sqlite3_bind_text(stmt, 2, chunkID, -1, nil)
+        if sqlite3_step(stmt) != SQLITE_DONE {
+            throw KBError.databaseError("Failed to update embedding")
+        }
+    }
+}
+
+// MARK: - File Import
+
+struct FileImporter {
+    static func importFile(url: URL) throws -> (content: String, metadata: [String: String]) {
+        let ext = url.pathExtension.lowercased()
+        let filename = url.lastPathComponent
+        switch ext {
+        case "txt", "md", "markdown":
+            let content = try String(contentsOf: url, encoding: .utf8)
+            return (content, ["filename": filename, "type": "text"])
+        case "pdf":
+            guard let pdf = PDFDocument(url: url) else {
+                throw KBError.importError("无法读取 PDF: \(filename)")
+            }
+            var text = ""
+            for i in 0..<pdf.pageCount {
+                if let page = pdf.page(at: i), let pageText = page.string {
+                    text += pageText + "\n"
+                }
+            }
+            return (text, ["filename": filename, "type": "pdf", "pages": "\(pdf.pageCount)"])
+        case "docx":
+            let docData = try Data(contentsOf: url)
+            let attributed = try NSAttributedString(
+                data: docData,
+                options: [.documentType: NSAttributedString.DocumentType.officeOpenXML],
+                documentAttributes: nil
+            )
+            return (attributed.string, ["filename": filename, "type": "docx"])
+        default:
+            throw KBError.importError("不支持的文件格式: .\(ext)")
+        }
+    }
+}
