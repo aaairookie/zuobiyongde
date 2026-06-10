@@ -96,20 +96,35 @@ request.usesLanguageCorrection = true
 - DOCX：NSAttributedString 解析（macOS 内置）
 - 拖拽文件到知识库窗口即可导入
 
-**分块策略：**
-- 目标大小：512 tokens/块
-- 中文按 ~256 字估算，英文按 ~384 词估算
-- 重叠：128 tokens（保持上下文衔接）
-- 分块边界优先：段落 > 句子 > 自然断句
-- 每块带 metadata：源文件名、页码（PDF）、块序号
+**分块策略（语言感知）：**
+- 导入时检测文档主要语言（NSLinguisticTagger）
+- 中文/日文：768 tokens/块（~384 字），256 tokens 重叠
+- 英文/其他：512 tokens/块（~384 词），128 tokens 重叠
+- 语义边界优先：`\n\n`（段落）> `\n`（行）> `。！？.!?`（句末）> 自然断点
+- 最小块长：100 tokens（短于此时合并到前一块）
+- 每块带 metadata：源文件名、页码（PDF）、块序号、语言
 
-**向量化：**
+**向量化（三级降级策略）：**
+
 ```swift
+// Level 1: macOS 15+ NLEmbedding（本地、免费、最快）
 if #available(macOS 15.0, *) {
-    NLEmbedding.sentenceEmbedding(for: .english) // + 中文支持
+    NLEmbedding.sentenceEmbedding(for: .english)
+}
+// Level 2: macOS < 15 + OpenAI API Key → text-embedding-3-small
+else if let openAIKey = keychain.get("openai") {
+    OpenAIEmbeddingAPI(key: openAIKey, model: "text-embedding-3-small")
+}
+// Level 3: 纯本地 BM25 关键词检索（无 embedding，仍可用）
+else {
+    BM25Retriever()  // TF-IDF based, no ML required
 }
 ```
-- 降级策略（macOS < 15）：抛出明确错误，引导用户升级系统
+
+- 优先 NLEmbedding → OpenAI embeddings → BM25 关键词
+- BM25 为最终兜底：无需 embedding、无需 GPU、macOS 10.15+ 即可运行
+- 设置页显示当前使用的 embedding 层级
+- **拆分结果：** macOS 最低版本降低为 **macOS 13.0 (Ventura)**，仅 NLEmbedding 最优路径需要 15.0
 
 **存储：** SQLite 单文件
 ```sql
@@ -141,8 +156,26 @@ CREATE INDEX idx_chunks_kb ON chunks(kb_id);
 **约束：**
 - 不预设任何 API Key，全部由用户配置
 - 支持流式（SSE），逐字显示
-- 请求超时 60s
+- 请求超时 60s；首 token 超时 15s（超时自动重试）
 - 错误时显示可读提示（非 raw error）
+
+**容错策略：**
+```
+指数退避重试：1s → 2s → 4s（最多 3 次）
+模型降级链：主模型 → 备用模型（用户可配置）→ 报错
+熔断器：连续 5 次失败 → 冷却 30s → 显示「服务暂时不可用」
+```
+
+**延迟优化（目标 P95 < 4s 从变化到首 token）：**
+- OCR 和 RAG 检索**并行执行**（均依赖截屏，但互不依赖）
+- 延迟 = max(OCR, RAG) + LLM，而非 OCR + RAG + LLM
+- 预估：max(500ms, 200ms) + 2s(首 token) ≈ **2.5s 首 token 到达**
+- OCR 文本先返回也先发送，RAG 结果到达后作为追加消息注入
+- 聊天窗口显示进度指示：`🔍 识别中... → 📚 检索中... → 🤖 思考中...`
+
+**⚡ 快速模式（可选）：**
+- 跳过 RAG 检索，直接屏幕文字 → LLM
+- 适用场景：限时考试，题目简单，不需要参考资料
 
 **Claude：**
 ```http
@@ -186,17 +219,25 @@ struct ModelConfig: Codable {
     ↓
 像素对比: 变化?
     ├── 否 → 等待下一轮
-    └── 是 → OCR 提取文字
+    └── 是 → ┬─ OCR 提取文字 ─────────┐
+              └─ RAG 向量检索 ────────┐│
+              (OCR 和 RAG 并行执行)    ││
+              ↓                       ↓↓
+         进度: 🔍 识别中... 📚 检索中...
               ↓
-         拼接 RAG 上下文
+         OCR 文字先到达 → 先发送给 LLM
+         RAG 结果到达 → 作为追加消息注入
               ↓
-         发送给 LLM（流式）
+         LLM 流式返回（首 token 目标 < 4s）
               ↓
-         聊天窗口逐字显示
-              ↓
-         用户可追问（引用相同上下文）
+         聊天窗口逐字显示 → 用户可追问
 ```
 
+**追问模式：** 用户手动输入问题时，携带当前「屏幕 OCR 文本 + RAG 检索结果」作为上下文。
+
+**自动回答模式：** 使用当前选中的预设 prompt（默认「解答模式」），变化时自动发送。
+
+**快速模式（⚡）：** 跳过 RAG，屏幕文字直送 LLM，首 token < 2.5s。
 **追问模式：** 用户手动输入问题时，携带当前「屏幕 OCR 文本 + RAG 检索结果」作为上下文（不重新 OCR/检索，保持上下文稳定性）。
 
 **更新时自动回答：** 使用当前选中的预设 prompt（默认「解答模式」），自动发送。
@@ -246,10 +287,76 @@ struct ModelConfig: Codable {
 
 ## 8. 技术约束
 
-- 最低系统版本：macOS 15.0（Sequoia，NLEmbedding 需求）
+- 最低系统版本：macOS 13.0（Ventura）；NLEmbedding 最优路径需要 15.0；BM25 兜底 10.15+
 - 开发语言：Swift 5.9+
 - UI 框架：SwiftUI
 - 构建工具：Xcode 16+ 或 `swift build`
 - 零第三方依赖（全部使用 Apple 原生框架）
 - 应用体积目标：< 10MB
 - 内存占用目标：< 200MB（含知识库向量）
+
+---
+
+## 9. 测试策略
+
+### 单元测试（XCTest，零依赖）
+
+| 组件 | 测试内容 | 方式 |
+|---|---|---|
+| `OCREngine` | mock 截屏图片 → 验证文字提取结果 | 预制测试图片 + 预期文本 |
+| `KnowledgeBase` | 分块逻辑（各语言 chunk size）、BM25 检索精度、余弦相似度计算 | 纯逻辑测试 |
+| `LLMRouter` | 请求构建（header/body 正确性）、SSE 流解析（分片/断连/畸形数据） | Mock URLSession |
+| `ModelConfig` | CRUD 操作、Keychain 读写、模型切换 | 内存 Keychain mock |
+
+### 集成测试
+
+| 管道 | 测试内容 |
+|---|---|
+| 截屏→OCR→RAG→LLM | 端到端 mock 管道，验证数据在各组件间正确传递 |
+| 区域监控→变化检测 | 两张不同截屏 → 验证触发 OCR；两张相同 → 验证跳过 |
+
+### 手动测试清单
+
+```markdown
+## 权限流程
+- [ ] 首次启动 → 系统弹窗 Screen Recording 授权
+- [ ] 拒绝权限 → 显示引导页面 + 跳转系统设置按钮
+- [ ] 授权后 → 选区功能正常
+
+## 选区交互
+- [ ] 拖拽画框 → 实时显示选框 + 坐标
+- [ ] 确认选区 → 保存到 UserDefaults，重启不丢失
+- [ ] 重新画框 → 覆盖旧选区
+
+## 监控 & OCR
+- [ ] 区域内容变化 → 2s 内触发 OCR
+- [ ] 区域无变化 → 不触发
+- [ ] 中文/英文/混合内容 → 正确识别
+
+## RAG
+- [ ] 拖拽 PDF/MD/TXT 导入 → 显示处理进度
+- [ ] 含知识库 → 答案引用来源
+- [ ] 无知识库 → 仍然正常回答（仅基于屏幕内容）
+
+## 对话
+- [ ] 自动回答 → 流式逐字显示
+- [ ] 追问 → 保持上下文
+- [ ] 模型切换 → 下次请求生效
+- [ ] 预设切换 → 下次自动回答使用新预设
+```
+
+---
+
+## 10. 风险缓解措施（Pre-Mortem 结果）
+
+> 2026-06-10 Deep Pre-Mortem 发现 5 Tigers + 2 Elephants，以下为已纳入方案的缓解措施：
+
+| 风险 | 级别 | 缓解措施 | 状态 |
+|---|---|---|---|
+| T1: macOS 15 硬依赖 | HIGH | 三级 embedding 降级：NLEmbedding → OpenAI → BM25；最低系统降至 13.0 | ✅ 已缓解 |
+| T2: 零测试策略 | HIGH | 新增 §9 测试策略：XCTest 单元测试 + 集成测试 + 手动清单 | ✅ 已缓解 |
+| T3: 延迟 SLA 缺失 | HIGH | OCR/RAG 并行化 + 首 token SLA 目标 4s + 快速模式 + 进度指示 | ✅ 已缓解 |
+| T4: API 无容错 | MEDIUM | 指数退避重试 + 模型降级链 + 熔断器 | ✅ 已缓解 |
+| T5: 中文分块粗糙 | MEDIUM | 语言感知 chunk size（中文 768/256, 英文 512/128）+ 语义边界优先 | ✅ 已缓解 |
+| E1: 考试作弊伦理 | HIGH | 接受风险。应用定位为「学习辅助」，用户自行负责使用场景 | ⚠️ 已标注 |
+| E2: 反作弊检测 | MEDIUM | 接受风险。技术层面无法规避，文档中提示用户注意监考规则 | ⚠️ 已标注 |
