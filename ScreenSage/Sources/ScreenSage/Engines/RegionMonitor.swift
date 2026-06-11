@@ -19,6 +19,10 @@ final class RegionMonitor {
         // Read polling interval from UserDefaults (set by AppState via SettingsView)
         let saved = UserDefaults.screensage.double(forKey: "pollingInterval")
         if saved >= 1.0 { pollingInterval = saved }
+        // Capture immediately on start (ignore debounce)
+        Task { [weak self] in
+            await self?.captureAndCompare(isInitial: true)
+        }
         scheduleNext()
     }
 
@@ -43,7 +47,7 @@ final class RegionMonitor {
 
     private var permissionAlertShown = false
 
-    private func captureAndCompare() async {
+    private func captureAndCompare(isInitial: Bool = false) async {
         guard let regionStr = UserDefaults.screensage.string(forKey: "selectedRegion"),
               !regionStr.isEmpty else {
             await onContentChanged?("__NO_REGION__")
@@ -74,13 +78,18 @@ final class RegionMonitor {
         if hash != lastHash {
             lastHash = hash
             debounceWorkItem?.cancel()
-            let workItem = DispatchWorkItem { [weak self] in
-                Task {
-                    await self?.onContentChanged?(path)
+            if isInitial {
+                // Fire immediately on first capture
+                await onContentChanged?(path)
+            } else {
+                let workItem = DispatchWorkItem { [weak self] in
+                    Task {
+                        await self?.onContentChanged?(path)
+                    }
                 }
+                debounceWorkItem = workItem
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: workItem)
             }
-            debounceWorkItem = workItem
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: workItem)
         }
     }
 

@@ -296,63 +296,42 @@ struct ScreenSageApp: App {
         window.makeKeyAndOrderFront(nil)
     }
 
-    private func showChatWindow() {
-        if let existing = NSApp.windows.first(where: { $0.title == "ScreenSage Chat" }) {
+    private func showAnyWindow(title: String, width: CGFloat, height: CGFloat,
+                                styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable],
+                                rootView: some View) {
+        if let existing = NSApp.windows.first(where: { $0.title == title }) {
             existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
             return
         }
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 600),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            styleMask: styleMask,
             backing: .buffered,
             defer: false
         )
-        window.title = "ScreenSage Chat"
+        window.title = title
         window.isReleasedWhenClosed = false
         window.center()
-        window.contentView = NSHostingView(
-            rootView: ChatView().environment(appState)
-        )
+        window.contentView = NSHostingView(rootView: AnyView(rootView))
         window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func showChatWindow() {
+        showAnyWindow(title: "ScreenSage Chat", width: 500, height: 600,
+                      rootView: ChatView().environment(appState))
     }
 
     private func showKnowledgeBaseWindow() {
-        if let existing = NSApp.windows.first(where: { $0.title == "ScreenSage Knowledge Base" }) {
-            existing.makeKeyAndOrderFront(nil)
-            return
-        }
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 400),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "ScreenSage Knowledge Base"
-        window.isReleasedWhenClosed = false
-        window.center()
-        window.contentView = NSHostingView(
-            rootView: KnowledgeBaseView().environment(appState)
-        )
-        window.makeKeyAndOrderFront(nil)
+        showAnyWindow(title: "ScreenSage Knowledge Base", width: 400, height: 450,
+                      styleMask: [.titled, .closable, .resizable],
+                      rootView: KnowledgeBaseView().environment(appState))
     }
 
     private func showSettingsWindow() {
-        if let existing = NSApp.windows.first(where: { $0.title == "ScreenSage Settings" }) {
-            existing.makeKeyAndOrderFront(nil)
-            return
-        }
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 420),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "ScreenSage Settings"
-        window.isReleasedWhenClosed = false
-        window.center()
-        window.contentView = NSHostingView(
-            rootView: SettingsView().environment(appState)
-        )
-        window.makeKeyAndOrderFront(nil)
+        showAnyWindow(title: "ScreenSage Settings", width: 480, height: 420,
+                      styleMask: [.titled, .closable],
+                      rootView: SettingsView().environment(appState))
     }
 }
