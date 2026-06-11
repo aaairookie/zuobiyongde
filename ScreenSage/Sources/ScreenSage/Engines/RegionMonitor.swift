@@ -16,6 +16,9 @@ final class RegionMonitor {
     func start() {
         guard !isRunning else { return }
         isRunning = true
+        // Read polling interval from UserDefaults (set by AppState via SettingsView)
+        let saved = UserDefaults.standard.double(forKey: "pollingInterval")
+        if saved >= 1.0 { pollingInterval = saved }
         scheduleNext()
     }
 

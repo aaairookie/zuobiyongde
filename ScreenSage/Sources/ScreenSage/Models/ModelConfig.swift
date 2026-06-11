@@ -65,6 +65,8 @@ final class AppState {
     var messages: [ChatMessage] = []
     var isStreaming: Bool = false
     var statusText: String = "就绪"
+    var pollingInterval: TimeInterval = 2.0
+    var topK: Int = 5
 
     // Shared engine instances (set by ScreenSageApp)
     var knowledgeStore: KnowledgeStore?
@@ -76,6 +78,24 @@ final class AppState {
     init() {
         self.presets = PresetPrompt.defaults
         self.selectedPresetID = presets.first?.id
+        loadPersistedModels()
+    }
+
+    // MARK: - Model persistence
+
+    private static let modelsKey = "screensage_models"
+
+    private func loadPersistedModels() {
+        guard let data = UserDefaults.standard.data(forKey: Self.modelsKey),
+              let saved = try? JSONDecoder().decode([ModelConfig].self, from: data)
+        else { return }
+        self.models = saved
+        self.selectedModelID = models.first?.id
+    }
+
+    func persistModels() {
+        guard let data = try? JSONEncoder().encode(models) else { return }
+        UserDefaults.standard.set(data, forKey: Self.modelsKey)
     }
 }
 

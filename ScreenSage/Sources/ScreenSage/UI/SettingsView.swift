@@ -7,11 +7,9 @@ struct SettingsView: View {
     @State private var customURL: String = ""
     @State private var customKey: String = ""
     @State private var customModel: String = ""
-    @State private var pollingInterval: Double = 2.0
     @State private var editingPreset: PresetPrompt?
     @State private var editPresetName: String = ""
     @State private var editPresetPrompt: String = ""
-    @State private var topK: Int = 5
 
     var body: some View {
         TabView {
@@ -104,10 +102,21 @@ struct SettingsView: View {
             // General tab
             Form {
                 Section("监控") {
-                    Stepper("检测间隔: \(Int(pollingInterval)) 秒", value: $pollingInterval, in: 1...10)
+                    Stepper("检测间隔: \(Int(appState.pollingInterval)) 秒",
+                            value: Binding(
+                                get: { appState.pollingInterval },
+                                set: {
+                                    appState.pollingInterval = $0
+                                    UserDefaults.standard.set($0, forKey: "pollingInterval")
+                                }
+                            ), in: 1...10)
                 }
                 Section("RAG") {
-                    Stepper("检索数量: \(topK)", value: $topK, in: 1...20)
+                    Stepper("检索数量: \(appState.topK)",
+                            value: Binding(
+                                get: { appState.topK },
+                                set: { appState.topK = $0 }
+                            ), in: 1...20)
                 }
             }
             .tabItem { Label("通用", systemImage: "gear") }
@@ -137,5 +146,6 @@ struct SettingsView: View {
         if !appState.models.contains(where: { $0.name == "GPT-4o" }) {
             appState.models.append(ModelConfig(name: "GPT-4o", provider: .openai, modelName: "gpt-4o"))
         }
+        appState.persistModels()
     }
 }

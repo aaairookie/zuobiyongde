@@ -200,7 +200,7 @@ struct ScreenSageApp: App {
 
     private func performRAGSearch(query: String) async throws -> [SearchResult] {
         guard let embMgr = appState.embeddingManager else { return [] }
-        return try await embMgr.searchWithEmbedding(query: query, topK: 5)
+        return try await embMgr.searchWithEmbedding(query: query, topK: appState.topK)
     }
 
     private func getAPIKey(for config: ModelConfig) -> String {
