@@ -35,15 +35,26 @@ jobs:
       - name: Build executable
         working-directory: ScreenSage
         run: |
-          swift build \
-            --product ScreenSage \
-            -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types
+          SWIFT_VER=$(swift --version | head -1 | grep -oE '[0-9]+\.[0-9]+' | head -1)
+          echo "Swift version: $SWIFT_VER"
+          if [ "$(printf '%s\n' "6.0" "$SWIFT_VER" | sort -V | head -1)" = "6.0" ]; then
+            # Swift 6.0+ needs this workaround for @Observable
+            swift build --product ScreenSage \
+              -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types
+          else
+            swift build --product ScreenSage
+          fi
 
       - name: Run tests
         working-directory: ScreenSage
-        run: swift test \
-          -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types \
-          --filter ScreenSageTests
+        run: |
+          SWIFT_VER=$(swift --version | head -1 | grep -oE '[0-9]+\.[0-9]+' | head -1)
+          if [ "$(printf '%s\n' "6.0" "$SWIFT_VER" | sort -V | head -1)" = "6.0" ]; then
+            swift test \
+              -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types
+          else
+            swift test
+          fi
 
       - name: Verify binary
         run: |
