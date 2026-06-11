@@ -5,8 +5,6 @@ struct KnowledgeBaseView: View {
     @Environment(AppState.self) private var appState
     @State private var isImporting = false
     @State private var importProgress = ""
-    @State private var store: KnowledgeStore?
-    @State private var embeddingManager: EmbeddingManager?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -78,16 +76,15 @@ struct KnowledgeBaseView: View {
     private func importFiles(_ urls: [URL]) {
         Task {
             do {
-                if store == nil {
-                    let docsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-                    let dbPath = docsPath.appendingPathComponent("screensage_kb.sqlite").path
-                    store = try KnowledgeStore(path: dbPath)
-                    embeddingManager = EmbeddingManager(store: store!)
+                // Use shared store from AppState (set by ScreenSageApp at startup)
+                guard let store = appState.knowledgeStore else {
+                    importProgress = "知识库未初始化"
+                    return
                 }
                 for url in urls {
                     importProgress = "正在导入: \(url.lastPathComponent)"
                     let (content, metadata) = try FileImporter.importFile(url: url)
-                    try store!.addDocument(content: content, metadata: metadata)
+                    try store.addDocument(content: content, metadata: metadata)
                 }
                 let kb = KnowledgeBaseInfo(
                     id: "default", name: "默认知识库",

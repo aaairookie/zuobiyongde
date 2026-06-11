@@ -95,6 +95,10 @@ struct RegionSelector: View {
                                 height: rect.height / frame.height
                             )
                             appState.selectedRegion = normalized
+                            // Sync to UserDefaults for RegionMonitor
+                            if let regionStr = RegionMonitor.regionString(from: normalized) {
+                                UserDefaults.standard.set(regionStr, forKey: "selectedRegion")
+                            }
                         }
                     }
                     closeOverlay()

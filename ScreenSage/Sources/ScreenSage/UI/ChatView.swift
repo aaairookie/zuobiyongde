@@ -100,6 +100,10 @@ struct ChatView: View {
         let message = ChatMessage(role: .user, content: text)
         appState.messages.append(message)
         inputText = ""
+        // Trigger pipeline via callback
+        Task {
+            await appState.onUserMessage?(text)
+        }
     }
 }
 

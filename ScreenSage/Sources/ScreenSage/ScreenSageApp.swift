@@ -5,8 +5,6 @@ import AppKit
 struct ScreenSageApp: App {
     @State private var appState = AppState()
     private let monitor = RegionMonitor()
-    @State private var store: KnowledgeStore?
-    @State private var embeddingManager: EmbeddingManager?
 
     init() {
         setupPipeline()
@@ -68,15 +66,19 @@ struct ScreenSageApp: App {
             do {
                 let docsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
                 let dbPath = docsPath.appendingPathComponent("screensage_kb.sqlite").path
-                store = try KnowledgeStore(path: dbPath)
-                embeddingManager = EmbeddingManager(store: store!)
+                let store = try KnowledgeStore(path: dbPath)
+                let embMgr = EmbeddingManager(store: store)
+
+                // Share store via AppState so KnowledgeBaseView uses same instance
+                appState.knowledgeStore = store
+                appState.embeddingManager = embMgr
 
                 // Configure best available embedding tier
                 if #available(macOS 15.0, *) {
-                    try? embeddingManager?.configureNative()
+                    try? embMgr.configureNative()
                     appState.statusText = "知识库就绪 (Native)"
                 } else if let openAIKey = Keychain.read(key: "openai_api_key"), !openAIKey.isEmpty {
-                    embeddingManager?.configureOpenAI(key: openAIKey)
+                    embMgr.configureOpenAI(key: openAIKey)
                     appState.statusText = "知识库就绪 (OpenAI)"
                 } else {
                     appState.statusText = "知识库就绪 (BM25)"
@@ -89,6 +91,11 @@ struct ScreenSageApp: App {
         // Wire: content change → OCR → RAG → LLM
         monitor.onContentChanged = { [self] screenshotPath in
             await pipelineStep(screenshotPath: screenshotPath)
+        }
+
+        // Wire: ChatView manual message → pipeline
+        appState.onUserMessage = { [self] text in
+            await manualPipelineStep(userText: text)
         }
     }
 
@@ -192,7 +199,7 @@ struct ScreenSageApp: App {
     }
 
     private func performRAGSearch(query: String) async throws -> [SearchResult] {
-        guard let embMgr = embeddingManager else { return [] }
+        guard let embMgr = appState.embeddingManager else { return [] }
         return try await embMgr.searchWithEmbedding(query: query, topK: 5)
     }
 
@@ -205,6 +212,50 @@ struct ScreenSageApp: App {
         case .custom:
             return Keychain.read(key: "custom_api_key") ?? ""
         }
+    }
+
+    // MARK: - Manual Pipeline (ChatView follow-up)
+
+    private func manualPipelineStep(userText: String) async {
+        guard let modelID = appState.selectedModelID,
+              let config = appState.models.first(where: { $0.id == modelID }) else {
+            appState.statusText = "请先配置模型"
+            return
+        }
+
+        let apiKey = getAPIKey(for: config)
+        guard !apiKey.isEmpty else {
+            appState.statusText = "请先设置 API Key"
+            return
+        }
+
+        appState.statusText = "🤖 思考中..."
+        appState.isStreaming = true
+
+        let router = LLMRouter(config: config, apiKey: apiKey)
+        let assistantMessage = ChatMessage(role: .assistant, content: "")
+        appState.messages.append(assistantMessage)
+
+        // Collect conversation history (system + all messages including the new user message)
+        var llmMessages: [[String: String]] = []
+        for msg in appState.messages {
+            llmMessages.append(["role": msg.role.rawValue, "content": msg.content])
+        }
+
+        do {
+            try await router.stream(messages: llmMessages) { token in
+                DispatchQueue.main.async {
+                    if let idx = appState.messages.lastIndex(where: { $0.id == assistantMessage.id }) {
+                        appState.messages[idx].content += token
+                    }
+                }
+            }
+            appState.statusText = "✅ 完成"
+        } catch {
+            appState.statusText = "❌ \(error.localizedDescription)"
+        }
+
+        appState.isStreaming = false
     }
 
     // MARK: - Window Management

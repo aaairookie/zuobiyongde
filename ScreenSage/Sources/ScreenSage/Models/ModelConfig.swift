@@ -66,6 +66,13 @@ final class AppState {
     var isStreaming: Bool = false
     var statusText: String = "就绪"
 
+    // Shared engine instances (set by ScreenSageApp)
+    var knowledgeStore: KnowledgeStore?
+    var embeddingManager: EmbeddingManager?
+
+    // Callback for ChatView manual messages → pipeline
+    var onUserMessage: ((String) async -> Void)?
+
     init() {
         self.presets = PresetPrompt.defaults
         self.selectedPresetID = presets.first?.id
