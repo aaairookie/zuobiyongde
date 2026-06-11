@@ -89,6 +89,7 @@ struct SettingsView: View {
                             if let idx = appState.presets.firstIndex(where: { $0.id == preset.id }) {
                                 appState.presets[idx].name = editPresetName
                                 appState.presets[idx].prompt = editPresetPrompt
+                                appState.persistPresets()
                             }
                             editingPreset = nil
                         }

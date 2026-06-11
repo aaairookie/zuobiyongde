@@ -41,18 +41,30 @@ final class RegionMonitor {
         }
     }
 
+    private var permissionAlertShown = false
+
     private func captureAndCompare() async {
         guard let regionStr = UserDefaults.standard.string(forKey: "selectedRegion"),
               !regionStr.isEmpty else { return }
 
         let path = "/tmp/screensage_capture.png"
+        // Clean previous capture to reliably detect failure
+        try? FileManager.default.removeItem(atPath: path)
+
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         task.arguments = ["-R", regionStr, "-x", path]
         try? task.run()
         task.waitUntilExit()
 
-        guard FileManager.default.fileExists(atPath: path) else { return }
+        guard FileManager.default.fileExists(atPath: path) else {
+            if !permissionAlertShown {
+                permissionAlertShown = true
+                await onContentChanged?("__PERMISSION_DENIED__")
+            }
+            return
+        }
+        permissionAlertShown = false
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return }
         let hash = SHA256.hash(data: data).compactMap { String(format: "%02x", $0) }.joined()
 

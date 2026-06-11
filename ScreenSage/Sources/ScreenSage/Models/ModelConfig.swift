@@ -78,12 +78,16 @@ final class AppState {
     init() {
         self.presets = PresetPrompt.defaults
         self.selectedPresetID = presets.first?.id
+        loadPersistedPresets()
         loadPersistedModels()
     }
 
-    // MARK: - Model persistence
+    // MARK: - Persistence
 
     private static let modelsKey = "screensage_models"
+    private static let presetsKey = "screensage_presets"
+
+    // --- Models ---
 
     private func loadPersistedModels() {
         guard let data = UserDefaults.standard.data(forKey: Self.modelsKey),
@@ -96,6 +100,22 @@ final class AppState {
     func persistModels() {
         guard let data = try? JSONEncoder().encode(models) else { return }
         UserDefaults.standard.set(data, forKey: Self.modelsKey)
+    }
+
+    // --- Presets ---
+
+    private func loadPersistedPresets() {
+        guard let data = UserDefaults.standard.data(forKey: Self.presetsKey),
+              let saved = try? JSONDecoder().decode([PresetPrompt].self, from: data),
+              !saved.isEmpty
+        else { return }
+        self.presets = saved
+        self.selectedPresetID = presets.first?.id
+    }
+
+    func persistPresets() {
+        guard let data = try? JSONEncoder().encode(presets) else { return }
+        UserDefaults.standard.set(data, forKey: Self.presetsKey)
     }
 }
 

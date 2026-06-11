@@ -102,6 +102,17 @@ struct ScreenSageApp: App {
     // MARK: - Pipeline Step
 
     private func pipelineStep(screenshotPath: String) async {
+        // Handle permission sentinel
+        if screenshotPath == "__PERMISSION_DENIED__" {
+            appState.statusText = "🔒 需要屏幕录制权限"
+            let msg = ChatMessage(role: .assistant,
+                content: "⚠️ 无法截取屏幕。请授予屏幕录制权限：\n\n" +
+                         "**系统设置 → 隐私与安全性 → 屏幕录制 → 开启 ScreenSage**\n\n" +
+                         "开启后请重新开始监控。")
+            appState.messages.append(msg)
+            return
+        }
+
         appState.statusText = "🔍 识别中..."
         appState.isStreaming = true
 
