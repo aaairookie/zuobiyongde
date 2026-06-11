@@ -1,0 +1,19 @@
+.github/workflows/ci.yml
+  s_e27535feaabec9::t_3574197a8388f0 38-46,50-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.10-trip",
+  "base_commit_sha": "78474a1fae19ab7d135e563cf644503a01052a94",
+  "prompts": {},
+  "sessions": {
+    "s_e27535feaabec9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d6634702-303a-4982-9a2f-a575bebef3a2",
+        "model": "deepseek-v4-pro"
+      },
+      "human_author": "ww <ww@lpt022657.cn1.global.ctrip.com>"
+    }
+  }
+}
