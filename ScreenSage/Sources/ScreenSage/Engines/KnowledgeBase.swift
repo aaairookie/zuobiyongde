@@ -491,7 +491,9 @@ struct OpenAIEmbeddingProvider: EmbeddingProvider {
     let model: String
 
     func embed(_ text: String) async throws -> [Float] {
-        let url = URL(string: "https://api.openai.com/v1/embeddings")!
+        guard let url = URL(string: "https://api.openai.com/v1/embeddings") else {
+            throw KBError.embeddingError("Invalid embeddings URL")
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -597,7 +599,7 @@ extension KnowledgeStore {
             }
             let metadataStr = String(cString: sqlite3_column_text(stmt, 2))
             let metadata = (try? JSONDecoder().decode([String: String].self,
-                from: metadataStr.data(using: .utf8)!)) ?? [:]
+                from: metadataStr.data(using: .utf8) ?? Data())) ?? [:]
             results.append(ChunkWithEmbedding(content: content, embedding: embedding, metadata: metadata))
         }
         return results

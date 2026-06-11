@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: macos-14
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          echo "Available Xcodes:"
+          ls /Applications/Xcode*.app 2>/dev/null || echo "(none found)"
+          if [ -d "/Applications/Xcode_16.2.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.2.app
+          elif [ -d "/Applications/Xcode_16.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.app
+          else
+            echo "Using default Xcode: $(xcode-select -p)"
+          fi
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Build executable
+        working-directory: ScreenSage
+        run: |
+          swift build \
+            --product ScreenSage \
+            -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types
+
+      - name: Run tests
+        working-directory: ScreenSage
+        run: swift test \
+          -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types \
+          --filter ScreenSageTests
+
+      - name: Verify binary
+        run: |
+          BIN=$(find ScreenSage/.build -name "ScreenSage" -type f -perm +111 | head -1)
+          if [ -n "$BIN" ]; then
+            file "$BIN"
+            echo "Binary size: $(du -h "$BIN" | cut -f1)"
+          else
+            echo "ERROR: Binary not found"
+            exit 1
+          fi

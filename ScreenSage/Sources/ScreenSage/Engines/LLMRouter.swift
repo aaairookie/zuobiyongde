@@ -203,7 +203,7 @@ final class LLMRouter {
     // MARK: Private — Request building
 
     private func buildAnthropicRequest(messages: [[String: String]]) -> URLRequest {
-        let url = URL(string: "\(baseURL)/messages")!
+        let url = URL(string: "\(baseURL)/messages") ?? URL(string: "https://api.anthropic.com/v1/messages")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
@@ -217,7 +217,7 @@ final class LLMRouter {
                 if systemContent == nil {
                     systemContent = msg["content"] ?? ""
                 } else {
-                    systemContent! += "\n" + (msg["content"] ?? "")
+                    systemContent = (systemContent ?? "") + "\n" + (msg["content"] ?? "")
                 }
             } else {
                 anthropicMessages.append(msg)
@@ -238,7 +238,11 @@ final class LLMRouter {
     }
 
     private func buildOpenAICompatibleRequest(messages: [[String: String]]) -> URLRequest {
-        let url = URL(string: "\(baseURL)/chat/completions")!
+        guard let url = URL(string: "\(baseURL)/chat/completions") else {
+            // Return an empty request; caller handles via streamOnce error
+            let req = URLRequest(url: URL(string: "about:blank")!)
+            return req
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")

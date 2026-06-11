@@ -64,7 +64,10 @@ struct ScreenSageApp: App {
     private func setupPipeline() {
         Task {
             do {
-                let docsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+                guard let docsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+                    appState.statusText = "无法访问文档目录"
+                    return
+                }
                 let dbPath = docsPath.appendingPathComponent("screensage_kb.sqlite").path
                 let store = try KnowledgeStore(path: dbPath)
                 let embMgr = EmbeddingManager(store: store)
@@ -154,7 +157,8 @@ struct ScreenSageApp: App {
 
         // Get preset prompt
         let presetPrompt = appState.presets.first { $0.id == appState.selectedPresetID }?.prompt
-            ?? PresetPrompt.defaults.first!.prompt
+            ?? PresetPrompt.defaults.first?.prompt
+            ?? ""
 
         // Build LLM messages
         let systemPrompt = """

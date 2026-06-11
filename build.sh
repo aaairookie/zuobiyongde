@@ -11,7 +11,7 @@ SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
 cd "$SCRIPT_DIR/ScreenSage"
 
 SDKROOT="$SDK" "$SWIFT" build \
-  --target ScreenSage \
+  --product ScreenSage \
   -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types \
   "$@"
 

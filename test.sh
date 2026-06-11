@@ -15,7 +15,7 @@ echo "========================"
 # 1. Build main target
 echo ""
 echo "📦 Building main target..."
-if $TOOLCHAIN/swift build --target ScreenSage --package-path "$PROJECT_DIR" 2>&1 | tail -3; then
+if $TOOLCHAIN/swift build --product ScreenSage --package-path "$PROJECT_DIR" 2>&1 | tail -3; then
     echo "✅ Main target builds successfully"
 else
     echo "❌ Build failed"
@@ -29,7 +29,7 @@ TEST_DIR="$PROJECT_DIR/Tests/ScreenSageTests"
 for f in "$TEST_DIR"/*.swift; do
     name=$(basename "$f")
     if $TOOLCHAIN/swiftc -parse -target arm64-apple-macosx14.0 -sdk "$SDKROOT" \
-        -I "$PROJECT_DIR/.build/debug" \
+        -I "$PROJECT_DIR/.build/arm64-apple-macosx/debug/Modules" \
         "$f" 2>/dev/null; then
         echo "  ✅ $name"
     else
