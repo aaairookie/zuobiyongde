@@ -10,7 +10,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "ScreenSage",
-            path: "Sources/ScreenSage"
+            path: "Sources/ScreenSage",
+            swiftSettings: [
+                .unsafeFlags(["-Xfrontend", "-disable-round-trip-debug-types"])
+            ]
         ),
         .testTarget(
             name: "ScreenSageTests",
