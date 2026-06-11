@@ -17,7 +17,7 @@ final class RegionMonitor {
         guard !isRunning else { return }
         isRunning = true
         // Read polling interval from UserDefaults (set by AppState via SettingsView)
-        let saved = UserDefaults.standard.double(forKey: "pollingInterval")
+        let saved = UserDefaults.screensage.double(forKey: "pollingInterval")
         if saved >= 1.0 { pollingInterval = saved }
         scheduleNext()
     }
@@ -44,8 +44,11 @@ final class RegionMonitor {
     private var permissionAlertShown = false
 
     private func captureAndCompare() async {
-        guard let regionStr = UserDefaults.standard.string(forKey: "selectedRegion"),
-              !regionStr.isEmpty else { return }
+        guard let regionStr = UserDefaults.screensage.string(forKey: "selectedRegion"),
+              !regionStr.isEmpty else {
+            await onContentChanged?("__NO_REGION__")
+            return
+        }
 
         let path = "/tmp/screensage_capture.png"
         // Clean previous capture to reliably detect failure

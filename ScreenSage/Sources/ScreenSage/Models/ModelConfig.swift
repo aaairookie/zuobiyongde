@@ -1,6 +1,18 @@
 import Foundation
 import Security
 
+// MARK: - Persistent UserDefaults
+
+extension UserDefaults {
+    /// Shared suite-backed store that persists for CLI executables without a bundle ID.
+    static let screensage: UserDefaults = {
+        guard let suite = UserDefaults(suiteName: "com.screensage.app") else {
+            return .standard
+        }
+        return suite
+    }()
+}
+
 // MARK: - Provider
 
 enum Provider: String, Codable, CaseIterable {
@@ -29,6 +41,14 @@ struct ModelConfig: Identifiable, Codable, Equatable {
         self.modelName = modelName
         self.baseURL = baseURL
     }
+
+    static let defaults: [ModelConfig] = [
+        ModelConfig(id: "deepseek-v3", name: "DeepSeek V3", provider: .custom, modelName: "deepseek-chat", baseURL: "https://api.deepseek.com/v1"),
+        ModelConfig(id: "deepseek-r1", name: "DeepSeek R1", provider: .custom, modelName: "deepseek-reasoner", baseURL: "https://api.deepseek.com/v1"),
+        ModelConfig(id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", provider: .custom, modelName: "deepseek-v4-pro", baseURL: "https://api.deepseek.com/v1"),
+        ModelConfig(id: "claude-sonnet", name: "Claude Sonnet", provider: .claude, modelName: "claude-sonnet-4-6"),
+        ModelConfig(id: "gpt-4o", name: "GPT-4o", provider: .openai, modelName: "gpt-4o"),
+    ]
 }
 
 // MARK: - PresetPrompt
@@ -80,6 +100,14 @@ final class AppState {
         self.selectedPresetID = presets.first?.id
         loadPersistedPresets()
         loadPersistedModels()
+        // If no models persisted, seed with defaults
+        if models.isEmpty {
+            models = ModelConfig.defaults
+            persistModels()
+        }
+        if selectedModelID == nil {
+            selectedModelID = models.first?.id
+        }
     }
 
     // MARK: - Persistence
@@ -90,7 +118,7 @@ final class AppState {
     // --- Models ---
 
     private func loadPersistedModels() {
-        guard let data = UserDefaults.standard.data(forKey: Self.modelsKey),
+        guard let data = UserDefaults.screensage.data(forKey: Self.modelsKey),
               let saved = try? JSONDecoder().decode([ModelConfig].self, from: data)
         else { return }
         self.models = saved
@@ -99,13 +127,13 @@ final class AppState {
 
     func persistModels() {
         guard let data = try? JSONEncoder().encode(models) else { return }
-        UserDefaults.standard.set(data, forKey: Self.modelsKey)
+        UserDefaults.screensage.set(data, forKey: Self.modelsKey)
     }
 
     // --- Presets ---
 
     private func loadPersistedPresets() {
-        guard let data = UserDefaults.standard.data(forKey: Self.presetsKey),
+        guard let data = UserDefaults.screensage.data(forKey: Self.presetsKey),
               let saved = try? JSONDecoder().decode([PresetPrompt].self, from: data),
               !saved.isEmpty
         else { return }
@@ -115,7 +143,7 @@ final class AppState {
 
     func persistPresets() {
         guard let data = try? JSONEncoder().encode(presets) else { return }
-        UserDefaults.standard.set(data, forKey: Self.presetsKey)
+        UserDefaults.screensage.set(data, forKey: Self.presetsKey)
     }
 }
 

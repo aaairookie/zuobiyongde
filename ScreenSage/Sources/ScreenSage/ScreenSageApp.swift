@@ -1,8 +1,14 @@
 import SwiftUI
 import AppKit
 
+// Prevent app from terminating when all windows close
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
 @main
 struct ScreenSageApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @State private var appState = AppState()
     private let monitor = RegionMonitor()
 
@@ -113,6 +119,12 @@ struct ScreenSageApp: App {
                          "**系统设置 → 隐私与安全性 → 屏幕录制 → 开启 ScreenSage**\n\n" +
                          "开启后请重新开始监控。")
             appState.messages.append(msg)
+            return
+        }
+
+        // Handle no-region sentinel
+        if screenshotPath == "__NO_REGION__" {
+            appState.statusText = "📍 请先选取屏幕区域"
             return
         }
 
@@ -296,6 +308,7 @@ struct ScreenSageApp: App {
             defer: false
         )
         window.title = "ScreenSage Chat"
+        window.isReleasedWhenClosed = false
         window.center()
         window.contentView = NSHostingView(
             rootView: ChatView().environment(appState)
@@ -315,6 +328,7 @@ struct ScreenSageApp: App {
             defer: false
         )
         window.title = "ScreenSage Knowledge Base"
+        window.isReleasedWhenClosed = false
         window.center()
         window.contentView = NSHostingView(
             rootView: KnowledgeBaseView().environment(appState)
@@ -334,6 +348,7 @@ struct ScreenSageApp: App {
             defer: false
         )
         window.title = "ScreenSage Settings"
+        window.isReleasedWhenClosed = false
         window.center()
         window.contentView = NSHostingView(
             rootView: SettingsView().environment(appState)

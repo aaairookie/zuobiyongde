@@ -97,7 +97,7 @@ struct RegionSelector: View {
                             appState.selectedRegion = normalized
                             // Sync to UserDefaults for RegionMonitor
                             if let regionStr = RegionMonitor.regionString(from: normalized) {
-                                UserDefaults.standard.set(regionStr, forKey: "selectedRegion")
+                                UserDefaults.screensage.set(regionStr, forKey: "selectedRegion")
                             }
                         }
                     }
@@ -135,9 +135,15 @@ final class RegionSelectorWindow: NSWindow {
         self.isMovableByWindowBackground = false
         self.hasShadow = false
         self.ignoresMouseEvents = false
+        self.isReleasedWhenClosed = false
 
         self.contentView = NSHostingView(
             rootView: RegionSelector().environment(appState)
         )
+    }
+
+    override func close() {
+        // Order out instead of releasing
+        self.orderOut(nil)
     }
 }

@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var customKey: String = ""
     @State private var customModel: String = ""
     @State private var editingPreset: PresetPrompt?
+    @State private var statusMessage: String?
     @State private var editPresetName: String = ""
     @State private var editPresetPrompt: String = ""
 
@@ -18,13 +19,17 @@ struct SettingsView: View {
                 Section("Claude API") {
                     SecureField("API Key", text: $claudeKey)
                         .onChange(of: claudeKey) { _, v in
-                            _ = Keychain.save(key: "claude_api_key", value: v)
+                            if Keychain.save(key: "claude_api_key", value: v) {
+                                flashStatus("Claude Key 已保存")
+                            }
                         }
                 }
                 Section("OpenAI API") {
                     SecureField("API Key", text: $openAIKey)
                         .onChange(of: openAIKey) { _, v in
-                            _ = Keychain.save(key: "openai_api_key", value: v)
+                            if Keychain.save(key: "openai_api_key", value: v) {
+                                flashStatus("OpenAI Key 已保存")
+                            }
                         }
                 }
                 Section("自定义 API (OpenAI 兼容)") {
@@ -34,7 +39,9 @@ struct SettingsView: View {
                         }
                     SecureField("API Key", text: $customKey)
                         .onChange(of: customKey) { _, v in
-                            _ = Keychain.save(key: "custom_api_key", value: v)
+                            if Keychain.save(key: "custom_api_key", value: v) {
+                                flashStatus("自定义 Key 已保存")
+                            }
                         }
                 }
             }
@@ -54,7 +61,11 @@ struct SettingsView: View {
                     }
                 }
                 HStack {
-                    Button("添加模型") { addDefaultModels() }
+                    Button("添加模型") {
+                        addDefaultModels()
+                        appState.persistModels()
+                        flashStatus("模型已添加并保存")
+                    }
                     Spacer()
                 }
                 .padding()
@@ -108,7 +119,7 @@ struct SettingsView: View {
                                 get: { appState.pollingInterval },
                                 set: {
                                     appState.pollingInterval = $0
-                                    UserDefaults.standard.set($0, forKey: "pollingInterval")
+                                    UserDefaults.screensage.set($0, forKey: "pollingInterval")
                                 }
                             ), in: 1...10)
                 }
@@ -124,11 +135,36 @@ struct SettingsView: View {
             .padding()
         }
         .frame(width: 450, height: 400)
+        .overlay(alignment: .bottom) {
+            if let msg = statusMessage {
+                Text(msg)
+                    .font(.caption)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial)
+                    .clipShape(Capsule())
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .animation(.easeInOut, value: statusMessage)
+            }
+        }
         .onAppear {
             claudeKey = Keychain.read(key: "claude_api_key") ?? ""
             openAIKey = Keychain.read(key: "openai_api_key") ?? ""
             customURL = Keychain.read(key: "custom_base_url") ?? ""
             customKey = Keychain.read(key: "custom_api_key") ?? ""
+            // Auto-add default models if none exist
+            if appState.models.isEmpty {
+                addDefaultModels()
+                flashStatus("已自动添加默认模型")
+            }
+        }
+    }
+
+    private func flashStatus(_ msg: String) {
+        statusMessage = msg
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            if statusMessage == msg { statusMessage = nil }
         }
     }
 
@@ -147,6 +183,5 @@ struct SettingsView: View {
         if !appState.models.contains(where: { $0.name == "GPT-4o" }) {
             appState.models.append(ModelConfig(name: "GPT-4o", provider: .openai, modelName: "gpt-4o"))
         }
-        appState.persistModels()
     }
 }
