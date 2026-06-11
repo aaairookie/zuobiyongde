@@ -1,0 +1,43 @@
+ScreenSage/Sources/ScreenSage/Engines/RegionMonitor.swift
+  s_e27535feaabec9::t_0348e22d10f1b8 20,47
+  s_e27535feaabec9::t_fdb340b455ce24 48-51
+ScreenSage/Sources/ScreenSage/ScreenSageApp.swift
+  s_e27535feaabec9::t_6d4376b6827cac 125-130
+  s_e27535feaabec9::t_c161412ebe239d 4-8,11
+  s_e27535feaabec9::t_7f7d254a7b0fd9 311
+  s_e27535feaabec9::t_6a3e1c55b163ab 331
+  s_e27535feaabec9::t_5a7a953a42b7f2 351
+ScreenSage/Sources/ScreenSage/Models/ModelConfig.swift
+  s_e27535feaabec9::t_1dba9aeaa41ca1 44-51
+  s_e27535feaabec9::t_3db8144d05165e 103-110
+  s_e27535feaabec9::t_69509300f7fd1a 121,130,136,146
+  s_e27535feaabec9::t_6a3eb69d4c3a71 4-15
+ScreenSage/Sources/ScreenSage/UI/ChatView.swift
+  s_e27535feaabec9::t_b58482de02f930 157
+  s_e27535feaabec9::t_4f46657c6dda54 2-67,72,142,144-148
+ScreenSage/Sources/ScreenSage/UI/RegionSelector.swift
+  s_e27535feaabec9::t_618a1fdc907022 100
+  s_e27535feaabec9::t_48f9269a971ad5 138,144-147
+ScreenSage/Sources/ScreenSage/UI/SettingsView.swift
+  s_e27535feaabec9::t_e9475e739a57ef 122
+  s_e27535feaabec9::t_eddce6426a3fd0 138-150,156-167
+  s_e27535feaabec9::t_9d6e7fc6f53dfa 11
+  s_e27535feaabec9::t_89d3b26878f104 64-68
+  s_e27535feaabec9::t_1d40e3fa785da1 22-24,30-32,42-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.10-trip",
+  "base_commit_sha": "6e56d785aaa6b224755bf90b08f9a7823a5cbaa8",
+  "prompts": {},
+  "sessions": {
+    "s_e27535feaabec9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d6634702-303a-4982-9a2f-a575bebef3a2",
+        "model": "deepseek-v4-pro"
+      },
+      "human_author": "ww <ww@lpt022657.cn1.global.ctrip.com>"
+    }
+  }
+}
