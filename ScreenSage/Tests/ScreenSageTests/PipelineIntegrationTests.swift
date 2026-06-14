@@ -5,17 +5,25 @@ final class PipelineIntegrationTests: XCTestCase {
     func testChunkAndBM25SearchRoundtrip() async throws {
         let store = try KnowledgeStore.inMemory()
         try store.addDocument(
-            content: "SwiftUI 是 Apple 的声明式 UI 框架。它支持 macOS 和 iOS。",
+            content: "SwiftUI 是 Apple 推出的声明式 UI 框架。SwiftUI 声明式语法让 UI 开发更简洁，SwiftUI 支持 macOS 和 iOS。",
             metadata: ["file": "swift.md"]
         )
         try store.addDocument(
             content: "UIKit 是传统的 iOS UI 框架，基于命令式编程范式。",
             metadata: ["file": "uikit.md"]
         )
+        try store.addDocument(
+            content: "数据库索引用于加速查询，和界面开发无关。",
+            metadata: ["file": "db.md"]
+        )
 
-        let results = try await store.search(query: "Apple 声明式框架", topK: 3)
+        let results = try await store.search(query: "SwiftUI 声明式 UI 框架", topK: 3)
         XCTAssertFalse(results.isEmpty)
         XCTAssertTrue(results.first?.content.contains("SwiftUI") ?? false)
+        // Every returned chunk must clear the relevance floor.
+        for r in results {
+            XCTAssertGreaterThanOrEqual(r.score, 5.0)
+        }
     }
 
     func testSSEParsingWithMalformedData() {
