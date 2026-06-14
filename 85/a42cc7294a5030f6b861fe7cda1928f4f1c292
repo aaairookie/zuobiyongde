@@ -1,0 +1,140 @@
+ScreenSage/Sources/ScreenSage/Engines/RegionMonitor.swift
+  s_2ac2ff4fbea799::t_07b3e3dee57cd8 4
+  s_2ac2ff4fbea799::t_501c37e6269d65 64-71,73-77,88
+  s_2ac2ff4fbea799::t_d8aa475755da22 100-102,104-114
+  s_2ac2ff4fbea799::t_0db564f11215f4 6-13,22-23
+  s_2ac2ff4fbea799::t_60098828ea8220 60,72,92-95
+  s_2ac2ff4fbea799::t_b70cdd5c6438f5 17,28,32-37,39-45,51-52
+ScreenSage/Sources/ScreenSage/Engines/KnowledgeBase.swift
+  s_2ac2ff4fbea799::t_49e84a5026f719 521,526-528,531
+  s_2ac2ff4fbea799::t_5ccd9375016006 724-736,738-757,759,763-766,784-785
+  s_2ac2ff4fbea799::t_43fd330fb1178a 758,760-762,767-774,776-783
+  s_2ac2ff4fbea799::t_8e1d4a9a343a13 166-175,181-183,192-193,196-197,202-203,208,219,221-222,240-243
+  s_2ac2ff4fbea799::t_c2ab4e24fa54c4 709-723
+  s_2ac2ff4fbea799::t_4c8e6eb939d37f 807-808,810-823
+  s_2ac2ff4fbea799::t_d5b91126cf9b0b 833-834,836,838
+  s_2ac2ff4fbea799::t_ccee425d73dda1 591,594,599,605-608
+  s_2ac2ff4fbea799::t_c4f9c1e8ad741b 593,596,601-603,610-615,617-618,620-621,652
+  s_2ac2ff4fbea799::t_48b4ff21c448f0 685,700,702
+  s_2ac2ff4fbea799::t_bad2172e2902b3 540
+  s_2ac2ff4fbea799::t_8ffb53e383d3c2 597-598,600,609,616,619,624,627,630-636,639-651,653-658
+  s_2ac2ff4fbea799::t_3e6e7b7f037e15 578-590
+  s_2ac2ff4fbea799::t_2b02fa6dbbf960 684,686-697,699,701,703,705,825-832,835,837,839-841
+  s_2ac2ff4fbea799::t_6033bc31251622 400,406-410,416-417
+  s_2ac2ff4fbea799::t_3ad52a86b90f0b 794-803
+  s_2ac2ff4fbea799::t_42dde1600ed754 336,341,346-347,349-350,352
+  s_2ac2ff4fbea799::t_cf21f7d23659c4 809
+  s_2ac2ff4fbea799::t_c6fad0ae6b8cbd 314,317-319
+  s_2ac2ff4fbea799::t_06494de55cd337 405
+  s_2ac2ff4fbea799::t_004a0f2dba0879 786-792,804-806
+  s_2ac2ff4fbea799::t_bf3e5a5007ae0f 683
+  s_2ac2ff4fbea799::t_9ce02f8b75bebb 571-577
+  s_2ac2ff4fbea799::t_a4b0503b80087b 411-415,421-423
+  s_2ac2ff4fbea799::t_1a7441ba44ce14 374-375,382,384-385,390-392,396
+  s_2ac2ff4fbea799::t_caefdeed27625d 368-373,376-381,383,386-389,393,395
+  s_2ac2ff4fbea799::t_7dbf92502ba51b 329-335,337-340,342-345,348,351
+ScreenSage/Sources/ScreenSage/Engines/LLMRouter.swift
+  s_2ac2ff4fbea799::t_e4ca1852baabed 150-157
+  s_2ac2ff4fbea799::t_e91ae55d57fe60 286
+  s_2ac2ff4fbea799::t_7f74656a153bbc 196-199
+  s_2ac2ff4fbea799::t_7de28946e42c50 302
+  s_2ac2ff4fbea799::t_9673d9a6d202b8 340-348
+  s_2ac2ff4fbea799::t_dd5a76d8a817ac 215-224
+ScreenSage/Sources/ScreenSage/ScreenSageApp.swift
+  s_2ac2ff4fbea799::t_b857096e8e3e4c 450-452,465
+  s_2ac2ff4fbea799::t_e4aa5b47bccd69 66,68
+  s_2ac2ff4fbea799::t_de254d77f4ec74 300-303,308,316
+  s_2ac2ff4fbea799::t_cd3232828d0a9d 187
+  s_2ac2ff4fbea799::t_99d3a23bcc2d07 321-331,333,337-343,346-353,356-360,362-364,366-368,370-373
+  s_2ac2ff4fbea799::t_06315e3bd21f25 161-165
+  s_2ac2ff4fbea799::t_10eff4a9628b86 469,471-472,475-477
+  s_2ac2ff4fbea799::t_7dd24aa2e6ecc8 281,310,319,335
+  s_2ac2ff4fbea799::t_2f09eceda09205 4-11,13-35
+  s_2ac2ff4fbea799::t_cea457d09b8fff 49,51-58,94-96,100-105
+  s_2ac2ff4fbea799::t_3a3752f8252b0a 156-159,166-179
+  s_2ac2ff4fbea799::t_8c55e2b5cb6271 246
+  s_2ac2ff4fbea799::t_cf29bf4ea603b6 147-149,152,154,183,185-186,188-192,199-216,218-231,233,235,237-245,247-250,253-255,259-261,263,288,317
+  s_2ac2ff4fbea799::t_12dcc816f45f02 434,438-442
+  s_2ac2ff4fbea799::t_956d8299670477 383-384
+  s_2ac2ff4fbea799::t_24e2b3e54d3d87 443
+  s_2ac2ff4fbea799::t_1d96465ab9ed04 402-404
+  s_2ac2ff4fbea799::t_598b549c0b17fa 125-134,137-138,140
+  s_2ac2ff4fbea799::t_c44024dd5cfd2e 379-382,387-390,393,396,398-401,405-407,409-410,412-417
+  s_2ac2ff4fbea799::t_f9266771d15c6d 264-272,276,282-284,290-299,304-305,311
+  s_2ac2ff4fbea799::t_e2000d6063f147 448,467-468,470,473-474,478-498,504
+  s_2ac2ff4fbea799::t_68116c15064efb 160
+ScreenSage/Sources/ScreenSage/UI/ChatView.swift
+  s_2ac2ff4fbea799::t_6e5b422cebb411 306
+  s_2ac2ff4fbea799::t_a231d61932394b 286
+  s_2ac2ff4fbea799::t_5138ef95741b1f 371-394
+  s_2ac2ff4fbea799::t_a018f33ad97f55 239-242,254,261,263
+  s_2ac2ff4fbea799::t_d08fc51d3d2670 84,88-89,91-110,117-126
+  s_2ac2ff4fbea799::t_39b7182b21360c 285
+  s_2ac2ff4fbea799::t_8ca072b63b5b6b 243
+  s_2ac2ff4fbea799::t_b7cb98ecd29814 314
+  s_2ac2ff4fbea799::t_152d3526fe793a 281-284,305,312-313,325-327
+  s_2ac2ff4fbea799::t_2b24ac9511728a 211-219
+  s_2ac2ff4fbea799::t_c7ea975ab705b2 58,68-69
+  s_2ac2ff4fbea799::t_a05661e95235b4 167-195
+  s_2ac2ff4fbea799::t_cd0e8c9ceece15 59-61,63-67,70-73
+  s_2ac2ff4fbea799::t_18e990cae5957e 270-280,287-304,307-311,315-324,329-352,395-466,470,473,509-511,526-527,544-549
+  s_2ac2ff4fbea799::t_1a350cd707ced0 328
+  s_2ac2ff4fbea799::t_3551de54961ef9 353-370
+  s_2ac2ff4fbea799::t_33210d7cce1539 134-166
+  s_2ac2ff4fbea799::t_b5284a1aa64c49 467-469,471-472,474-508,512-525
+  s_2ac2ff4fbea799::t_93a05fa43eed0e 528-543
+  s_2ac2ff4fbea799::t_5964ade5a8ae67 554,578-582,594-635
+ScreenSage/Resources/Info.plist
+  s_2ac2ff4fbea799::t_0ad2f7f18740bd 1-29
+ScreenSage/Sources/ScreenSage/UI/KnowledgeBaseView.swift
+  s_2ac2ff4fbea799::t_ea06163d095e0e 103,115-117
+  s_2ac2ff4fbea799::t_d4fbc5714c5e97 52,57
+  s_2ac2ff4fbea799::t_7a23ee43ff43da 86
+  s_2ac2ff4fbea799::t_dda72802b5eb16 118-127
+  s_2ac2ff4fbea799::t_4ed2b01e737f59 134-139,146-149,152,157,160,162,164-172,174-183,185-186
+  s_2ac2ff4fbea799::t_8e5c9898941175 184
+  s_2ac2ff4fbea799::t_835b4449de3b70 201-210
+ScreenSage/Sources/ScreenSage/Models/ModelConfig.swift
+  s_2ac2ff4fbea799::t_eb258425788114 3
+  s_2ac2ff4fbea799::t_cfbd456a5c4b37 83-97
+  s_2ac2ff4fbea799::t_d5d52895a19cb8 126-132
+  s_2ac2ff4fbea799::t_e3483089f432bd 140-142
+  s_2ac2ff4fbea799::t_73286cf270efc4 176-182,201-202,207-209,246
+  s_2ac2ff4fbea799::t_01891a8c72c1f9 287,292-293,298-299,304,308-313
+  s_2ac2ff4fbea799::t_e62d589fe357e7 100
+  s_2ac2ff4fbea799::t_9d04181418e806 143-144
+  s_2ac2ff4fbea799::t_fc5586e5b67823 183-187,189-193
+  s_2ac2ff4fbea799::t_93845cc00d8f27 75-82,116-123,138,145-161
+  s_2ac2ff4fbea799::t_8623e958fd0cdb 124-125
+  s_2ac2ff4fbea799::t_03e5c0e1e59fe2 188,194
+  s_2ac2ff4fbea799::t_21457ab8e8e623 203-204,234-245
+  s_2ac2ff4fbea799::t_f951181ae484c6 205-206,210-233
+ScreenSage/Sources/ScreenSage/UI/RegionSelector.swift
+  s_2ac2ff4fbea799::t_a1b4540d26a960 132,134,147,150
+  s_2ac2ff4fbea799::t_131982e1e92a13 154-156
+  s_2ac2ff4fbea799::t_fe886589bd1040 6-7
+  s_2ac2ff4fbea799::t_7f198035fabcbc 90-93,101-102
+  s_2ac2ff4fbea799::t_b2cad0ff4f4b22 105-109
+ScreenSage/setup-cert.sh
+  s_2ac2ff4fbea799::t_bd847df4896488 1-35
+ScreenSage/build-app.sh
+  s_2ac2ff4fbea799::t_d233469a014b08 14,16-17,19,22-23,25,28-29,31,52-53
+  s_2ac2ff4fbea799::t_7bce2829110256 1-13,15,18,20-21,24,26-27,30,32,51,54
+  s_2ac2ff4fbea799::t_ec39d1e9833664 33-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.10-trip",
+  "base_commit_sha": "85a42cc7294a5030f6b861fe7cda1928f4f1c292",
+  "prompts": {},
+  "sessions": {
+    "s_2ac2ff4fbea799": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "57e3dfc4-94b3-40e9-b489-c4d7129e7d8c",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "ww <ww@lpt022657.cn1.global.ctrip.com>"
+    }
+  }
+}
