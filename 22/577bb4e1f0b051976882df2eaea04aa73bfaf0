@@ -1,0 +1,24 @@
+README.md
+  s_2ac2ff4fbea799::t_2311d4ca6fa4cb 109-171,245
+  s_2ac2ff4fbea799::t_d8c1b78daf4376 1-33
+  s_2ac2ff4fbea799::t_abcb1d11d4c232 34-108,246
+  s_2ac2ff4fbea799::t_d056dee8ec372b 172-244
+LICENSE
+  s_2ac2ff4fbea799::t_45d28d0924fa5a 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.10-trip",
+  "base_commit_sha": "22577bb4e1f0b051976882df2eaea04aa73bfaf0",
+  "prompts": {},
+  "sessions": {
+    "s_2ac2ff4fbea799": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "57e3dfc4-94b3-40e9-b489-c4d7129e7d8c",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "ww <ww@lpt022657.cn1.global.ctrip.com>"
+    }
+  }
+}
