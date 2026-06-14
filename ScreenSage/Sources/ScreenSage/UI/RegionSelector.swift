@@ -3,6 +3,8 @@ import AppKit
 
 struct RegionSelector: View {
     @Environment(AppState.self) private var appState
+    /// The screen this overlay covers — needed for correct multi-display coordinates.
+    var screen: NSScreen?
     @State private var startPoint: CGPoint?
     @State private var currentRect: CGRect?
     @State private var isDragging = false
@@ -85,9 +87,10 @@ struct RegionSelector: View {
                 }
                 .onEnded { _ in
                     if let rect = currentRect, rect.width > 20, rect.height > 20 {
-                        if let screen = NSScreen.main {
-                            let frame = screen.frame
-                            // Normalize to [0,1] — Y flipped for CG coordinates
+                        let targetScreen = screen ?? NSScreen.main
+                        if let targetScreen {
+                            let frame = targetScreen.frame
+                            // Normalize to [0,1] within THIS screen — Y flipped for CG coordinates
                             let normalized = CGRect(
                                 x: rect.origin.x / frame.width,
                                 y: 1.0 - (rect.origin.y + rect.height) / frame.height,
@@ -95,10 +98,15 @@ struct RegionSelector: View {
                                 height: rect.height / frame.height
                             )
                             appState.selectedRegion = normalized
-                            // Sync to UserDefaults for RegionMonitor
-                            if let regionStr = RegionMonitor.regionString(from: normalized) {
+                            // Sync to UserDefaults for RegionMonitor (with screen offset)
+                            if let regionStr = RegionMonitor.regionString(from: normalized, screen: targetScreen) {
                                 UserDefaults.screensage.set(regionStr, forKey: "selectedRegion")
                             }
+                            // Feedback: confirm the region and its pixel size.
+                            let w = Int(rect.width), h = Int(rect.height)
+                            appState.statusText = appState.isMonitoring
+                                ? "✅ 已更新区域 (\(w)×\(h))，监控中"
+                                : "✅ 已选取区域 (\(w)×\(h))，点「开始监控」"
                         }
                     }
                     closeOverlay()
@@ -121,9 +129,9 @@ struct RegionSelector: View {
 }
 
 final class RegionSelectorWindow: NSWindow {
-    convenience init(appState: AppState) {
+    convenience init(appState: AppState, screen: NSScreen) {
         self.init(
-            contentRect: NSScreen.main?.frame ?? .zero,
+            contentRect: screen.frame,
             styleMask: .borderless,
             backing: .buffered,
             defer: false
@@ -136,11 +144,15 @@ final class RegionSelectorWindow: NSWindow {
         self.hasShadow = false
         self.ignoresMouseEvents = false
         self.isReleasedWhenClosed = false
+        self.setFrame(screen.frame, display: true)
 
         self.contentView = NSHostingView(
-            rootView: RegionSelector().environment(appState)
+            rootView: RegionSelector(screen: screen).environment(appState)
         )
     }
+
+    // Borderless windows can't become key by default; required for the ESC keypress.
+    override var canBecomeKey: Bool { true }
 
     override func close() {
         // Order out instead of releasing

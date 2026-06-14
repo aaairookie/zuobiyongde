@@ -147,6 +147,14 @@ final class LLMRouter {
     let apiKey: String
     private let retryStrategy: RetryStrategy
     private let circuitBreaker: CircuitBreaker
+    /// Dedicated session with explicit timeouts so a hung stream can't pin the UI
+    /// in "思考中…" forever. resource timeout caps the whole streamed response.
+    private static let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 30      // no bytes for 30s → fail
+        cfg.timeoutIntervalForResource = 180    // whole response must finish in 3min
+        return URLSession(configuration: cfg)
+    }()
 
     var baseURL: String {
         switch config.provider {
@@ -185,6 +193,10 @@ final class LLMRouter {
                 try await streamOnce(messages: messages, onToken: onToken)
                 circuitBreaker.recordSuccess()
                 return
+            } catch is CancellationError {
+                // User stopped generation (or the task was cancelled). This isn't a
+                // service failure — don't count it toward the circuit breaker or retry.
+                throw CancellationError()
             } catch {
                 circuitBreaker.recordFailure()
                 if !retryStrategy.shouldRetry(attempt: attempt) {
@@ -198,6 +210,16 @@ final class LLMRouter {
                 attempt += 1
             }
         }
+    }
+
+    /// Non-streaming convenience: accumulate the full response into one string.
+    /// Reuses `stream` so retry/circuit-breaker behavior is identical.
+    func complete(messages: [[String: String]]) async throws -> String {
+        let box = TokenBox()
+        try await stream(messages: messages) { token in
+            box.append(token)
+        }
+        return box.value()
     }
 
     // MARK: Private — Request building
@@ -261,7 +283,7 @@ final class LLMRouter {
 
     private func streamOnce(messages: [[String: String]], onToken: @escaping (String) -> Void) async throws {
         let request = buildRequest(messages: messages)
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await Self.session.bytes(for: request)
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LLMError.invalidResponse
@@ -277,6 +299,7 @@ final class LLMRouter {
         var currentEventType = ""
 
         for try await byte in bytes {
+            try Task.checkCancellation()   // honor "停止生成"
             buffer.append(byte)
 
             while let range = buffer.range(of: doubleNewline) {
@@ -313,4 +336,13 @@ final class LLMRouter {
             }
         }
     }
+}
+
+/// Thread-safe string accumulator for `LLMRouter.complete`. The streaming
+/// callback may be invoked from arbitrary threads, so guard with a lock.
+final class TokenBox: @unchecked Sendable {
+    private var buffer = ""
+    private let lock = NSLock()
+    func append(_ s: String) { lock.lock(); buffer += s; lock.unlock() }
+    func value() -> String { lock.lock(); defer { lock.unlock() }; return buffer }
 }

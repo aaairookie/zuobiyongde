@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>ScreenSage</string>
+    <key>CFBundleDisplayName</key>
+    <string>ScreenSage</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.screensage.app</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleExecutable</key>
+    <string>ScreenSage</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <!-- Start as a menu-bar accessory (no Dock icon); we flip to .regular at runtime
+         only while a content window is open. -->
+    <key>LSUIElement</key>
+    <true/>
+    <!-- Shown in the screen-recording permission prompt. -->
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>ScreenSage 需要录制屏幕以截取你选定的考试区域并识别其中的文字。</string>
+</dict>
+</plist>

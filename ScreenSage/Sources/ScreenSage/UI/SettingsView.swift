@@ -2,11 +2,6 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppState.self) private var appState
-    @State private var claudeKey: String = ""
-    @State private var openAIKey: String = ""
-    @State private var customURL: String = ""
-    @State private var customKey: String = ""
-    @State private var customModel: String = ""
     @State private var editingPreset: PresetPrompt?
     @State private var statusMessage: String?
     @State private var editPresetName: String = ""
@@ -14,40 +9,6 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            // API Keys tab
-            Form {
-                Section("Claude API") {
-                    SecureField("API Key", text: $claudeKey)
-                        .onChange(of: claudeKey) { _, v in
-                            if Keychain.save(key: "claude_api_key", value: v) {
-                                flashStatus("Claude Key 已保存")
-                            }
-                        }
-                }
-                Section("OpenAI API") {
-                    SecureField("API Key", text: $openAIKey)
-                        .onChange(of: openAIKey) { _, v in
-                            if Keychain.save(key: "openai_api_key", value: v) {
-                                flashStatus("OpenAI Key 已保存")
-                            }
-                        }
-                }
-                Section("自定义 API (OpenAI 兼容)") {
-                    TextField("Base URL (如 http://localhost:11434/v1)", text: $customURL)
-                        .onChange(of: customURL) { _, v in
-                            _ = Keychain.save(key: "custom_base_url", value: v)
-                        }
-                    SecureField("API Key", text: $customKey)
-                        .onChange(of: customKey) { _, v in
-                            if Keychain.save(key: "custom_api_key", value: v) {
-                                flashStatus("自定义 Key 已保存")
-                            }
-                        }
-                }
-            }
-            .tabItem { Label("API", systemImage: "key") }
-            .padding()
-
             // Models tab
             VStack {
                 List {
@@ -149,10 +110,6 @@ struct SettingsView: View {
             }
         }
         .onAppear {
-            claudeKey = Keychain.read(key: "claude_api_key") ?? ""
-            openAIKey = Keychain.read(key: "openai_api_key") ?? ""
-            customURL = Keychain.read(key: "custom_base_url") ?? ""
-            customKey = Keychain.read(key: "custom_api_key") ?? ""
             // Auto-add default models if none exist
             if appState.models.isEmpty {
                 addDefaultModels()

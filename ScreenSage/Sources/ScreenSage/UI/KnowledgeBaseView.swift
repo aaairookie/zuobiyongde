@@ -49,12 +49,12 @@ struct KnowledgeBaseView: View {
                                 .foregroundColor(.blue)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(kb.name).font(.body)
-                                Text("\(kb.documentCount) 文档 · \(kb.chunkCount) 分块")
+                                Text("\(kb.chunkCount) 分块")
                                     .font(.caption).foregroundColor(.secondary)
                             }
                         }
                     }
-                    .onDelete { _ in /* future: individual delete */ }
+                    .onDelete { offsets in deleteKBs(offsets) }
                 }
             }
 
@@ -83,6 +83,7 @@ struct KnowledgeBaseView: View {
             HStack(spacing: 8) {
                 if !nonEmptyFiles.isEmpty {
                     Button("清空知识库") {
+                        try? appState.knowledgeStore?.clearAll()
                         appState.knowledgeBases.removeAll()
                         importProgress = ""
                     }
@@ -99,6 +100,7 @@ struct KnowledgeBaseView: View {
             .padding(.bottom, 8)
         }
         .frame(minWidth: 320, minHeight: 350)
+        .onAppear { loadExistingKB() }
         .fileImporter(
             isPresented: $isImporting,
             allowedContentTypes: [.pdf, .plainText, .data,
@@ -110,57 +112,78 @@ struct KnowledgeBaseView: View {
         }
     }
 
+    /// Rebuild the KB list from what's persisted on disk. Without this the view
+    /// shows "还没有知识库" after every restart even though the DB still has data.
+    private func loadExistingKB() {
+        guard let store = appState.knowledgeStore else { return }
+        refreshKBList(store)
+    }
+
+    /// One row per imported document, with a cheap COUNT(*)-based chunk count.
+    private func refreshKBList(_ store: KnowledgeStore) {
+        let rows = (try? store.listKnowledgeBases()) ?? []
+        appState.knowledgeBases = rows.map {
+            KnowledgeBaseInfo(id: $0.id, name: $0.name, documentCount: 1, chunkCount: $0.chunkCount)
+        }
+    }
+
     private func importFiles(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
             guard !urls.isEmpty else { return }
+            guard let store = appState.knowledgeStore else {
+                importProgress = "❌ 知识库未初始化"
+                dismissProgressAfter(3)
+                return
+            }
+            let embMgr = appState.embeddingManager
             isImportingFiles = true
             importProgress = "正在导入 \(urls.count) 个文件..."
             Task {
                 var imported = 0
                 var failed = 0
-                guard let store = appState.knowledgeStore else {
-                    importProgress = "❌ 知识库未初始化"
-                    isImportingFiles = false
-                    dismissProgressAfter(3)
-                    return
-                }
                 for url in urls {
-                        let filename = url.lastPathComponent
+                    let filename = url.lastPathComponent
+                    // Parse + DB write are blocking; run off the main thread so the
+                    // UI (progress spinner) stays responsive.
+                    let outcome = await Task.detached { () -> Result<Void, Error> in
                         do {
                             guard url.startAccessingSecurityScopedResource() else {
-                                importProgress = "❌ 无法访问: \(filename)"
-                                failed += 1
-                                continue
+                                return .failure(KBError.importError("无法访问: \(filename)"))
                             }
                             defer { url.stopAccessingSecurityScopedResource() }
                             let (content, metadata) = try FileImporter.importFile(url: url)
                             guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                                importProgress = "⚠️ 文件为空: \(filename)"
-                                failed += 1
-                                continue
+                                return .failure(KBError.importError("文件为空: \(filename)"))
                             }
                             try store.addDocument(content: content, metadata: metadata)
-                            imported += 1
-                            importProgress = "导入中: \(imported)/\(urls.count)"
+                            return .success(())
                         } catch {
-                            importProgress = "❌ \(filename): \(error.localizedDescription)"
-                            failed += 1
+                            return .failure(error)
                         }
+                    }.value
+
+                    switch outcome {
+                    case .success:
+                        imported += 1
+                        importProgress = "导入中: \(imported)/\(urls.count)"
+                    case .failure(let error):
+                        failed += 1
+                        importProgress = "❌ \(filename): \(error.localizedDescription)"
                     }
-                    // Update KB info
-                    if imported > 0 {
-                        let totalChunks = (try? store.allChunksWithEmbeddings().count) ?? 0
-                        let kb = KnowledgeBaseInfo(
-                            id: "default", name: "默认知识库",
-                            documentCount: imported, chunkCount: totalChunks
-                        )
-                        if let idx = appState.knowledgeBases.firstIndex(where: { $0.id == "default" }) {
-                            appState.knowledgeBases[idx] = kb
-                        } else {
-                            appState.knowledgeBases.append(kb)
-                        }
-                    }
+                }
+
+                // Backfill vector embeddings for newly added chunks (no-op on BM25 tier).
+                if imported > 0, let embMgr = embMgr {
+                    importProgress = "正在生成向量索引..."
+                    _ = try? await embMgr.embedPendingChunks()
+                }
+
+                // Refresh KB info with cumulative totals from the store.
+                if imported > 0 {
+                    refreshKBList(store)
+                }
+
                 if failed == 0 {
                     importProgress = "✅ 导入完成: \(imported) 个文件"
                 } else {
@@ -173,6 +196,16 @@ struct KnowledgeBaseView: View {
             importProgress = "❌ 选择文件失败: \(error.localizedDescription)"
             dismissProgressAfter(5)
         }
+    }
+
+    /// Delete the documents at the given list offsets, then refresh.
+    private func deleteKBs(_ offsets: IndexSet) {
+        guard let store = appState.knowledgeStore else { return }
+        let ids = offsets.map { nonEmptyFiles[$0].id }
+        for id in ids {
+            try? store.deleteKnowledgeBase(id: id)
+        }
+        refreshKBList(store)
     }
 
     private func dismissProgressAfter(_ seconds: Double) {

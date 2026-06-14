@@ -163,20 +163,24 @@ struct BM25Retriever {
     private let k1: Double = 1.5
     private let b: Double = 0.75
 
-    private var documents: [String] = []
-    private var docLengths: [Int] = []           // token count per doc
+    /// A self-contained indexed document: each row carries its own id + metadata,
+    /// so search results never depend on external array-index alignment.
+    private struct Doc {
+        let id: String
+        let content: String
+        let metadata: [String: String]
+        let length: Int
+        let tf: [String: Int]
+    }
+    private var docs: [Doc] = []
     private var avgdl: Double = 0
     private var termDocFreq: [String: Int] = [:] // df(t): docs containing term
-    private var termFreqs: [[String: Int]] = []  // tf(t, d) per doc
 
     // MARK: Indexing
 
-    mutating func addDocuments(_ docs: [String]) {
-        for doc in docs {
-            let tokens = tokenize(doc)
-            documents.append(doc)
-            docLengths.append(tokens.count)
-
+    mutating func addDocuments(_ items: [(id: String, content: String, metadata: [String: String])]) {
+        for item in items {
+            let tokens = tokenize(item.content)
             var tf: [String: Int] = [:]
             var seen: Set<String> = []
             for t in tokens {
@@ -185,22 +189,23 @@ struct BM25Retriever {
                     termDocFreq[t, default: 0] += 1
                 }
             }
-            termFreqs.append(tf)
+            docs.append(Doc(id: item.id, content: item.content,
+                            metadata: item.metadata, length: tokens.count, tf: tf))
         }
 
-        let totalLen = docLengths.reduce(0, +)
-        avgdl = Double(totalLen) / Double(max(documents.count, 1))
+        let totalLen = docs.reduce(0) { $0 + $1.length }
+        avgdl = Double(totalLen) / Double(max(docs.count, 1))
     }
 
     // MARK: Search
 
-    func search(query: String, topK: Int = 5) -> [(index: Int, content: String, score: Double)] {
-        guard !documents.isEmpty else { return [] }
+    func search(query: String, topK: Int = 5) -> [(id: String, content: String, metadata: [String: String], score: Double)] {
+        guard !docs.isEmpty else { return [] }
 
         let queryTokens = tokenize(query)
         guard !queryTokens.isEmpty else { return [] }
 
-        let N = Double(documents.count)
+        let N = Double(docs.count)
 
         // IDF per query term
         var idfs: [String: Double] = [:]
@@ -211,10 +216,10 @@ struct BM25Retriever {
 
         // Score each document
         var scores: [(index: Int, score: Double)] = []
-        for i in 0..<documents.count {
+        for i in 0..<docs.count {
             var score: Double = 0
-            let tf = termFreqs[i]
-            let dl = Double(docLengths[i])
+            let tf = docs[i].tf
+            let dl = Double(docs[i].length)
 
             for t in queryTokens {
                 guard let idf = idfs[t], idf > 0 else { continue }
@@ -232,7 +237,10 @@ struct BM25Retriever {
 
         scores.sort { $0.score > $1.score }
         let top = scores.prefix(topK)
-        return top.map { (index: $0.index, content: documents[$0.index], score: $0.score) }
+        return top.map { (id: docs[$0.index].id,
+                          content: docs[$0.index].content,
+                          metadata: docs[$0.index].metadata,
+                          score: $0.score) }
     }
 
     // MARK: Tokenizer
@@ -303,11 +311,12 @@ private extension Character {
 
 // MARK: - KnowledgeStore
 
-final class KnowledgeStore {
+final class KnowledgeStore: @unchecked Sendable {
     var db: OpaquePointer?
     private var retriever = BM25Retriever()
-    private var chunkIDByIndex: [String] = []
-    private var metadataByChunkID: [String: [String: String]] = [:]
+    /// Serializes all DB + in-memory index access so the store is safe to use
+    /// from background tasks (imports run off the main thread).
+    private let queue = DispatchQueue(label: "com.screensage.knowledgestore")
 
     // MARK: Init
 
@@ -317,6 +326,30 @@ final class KnowledgeStore {
             throw KBError.databaseError(msg)
         }
         try createTables()
+        loadIndexFromDB()
+    }
+
+    /// Rebuild the in-memory BM25 index from persisted chunks. Without this, the
+    /// index is empty after every app restart (it's only populated in addDocument),
+    /// so search returns nothing even though chunks exist on disk.
+    private func loadIndexFromDB() {
+        let sql = "SELECT id, content, metadata, kb_id FROM chunks ORDER BY rowid;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+
+        var items: [(id: String, content: String, metadata: [String: String])] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let chunkID = String(cString: sqlite3_column_text(stmt, 0))
+            let content = String(cString: sqlite3_column_text(stmt, 1))
+            let metaStr = String(cString: sqlite3_column_text(stmt, 2))
+            let kbID = sqlite3_column_text(stmt, 3).map { String(cString: $0) } ?? ""
+            var metadata = (try? JSONDecoder().decode([String: String].self,
+                from: metaStr.data(using: .utf8) ?? Data())) ?? [:]
+            metadata["kb_id"] = kbID
+            items.append((id: chunkID, content: content, metadata: metadata))
+        }
+        retriever.addDocuments(items)
     }
 
     static func inMemory() throws -> KnowledgeStore {
@@ -332,46 +365,62 @@ final class KnowledgeStore {
     // MARK: Public API
 
     func addDocument(content: String, metadata: [String: String]) throws {
-        let lang = detectLanguage(content)
-        let chunks = Chunker.chunk(text: content, language: lang)
-        guard !chunks.isEmpty else { return }
+        try queue.sync {
+            let lang = detectLanguage(content)
+            let chunks = Chunker.chunk(text: content, language: lang)
+            guard !chunks.isEmpty else { return }
 
-        let kbID = UUID().uuidString
-        let metadataData = try JSONSerialization.data(withJSONObject: metadata, options: [])
-        let metadataJSON = String(data: metadataData, encoding: .utf8) ?? "{}"
-        let now = ISO8601DateFormatter().string(from: Date())
+            let kbID = UUID().uuidString
+            // Name the KB row after the source file so the UI can list real names.
+            let kbName = metadata["filename"] ?? kbID
+            let metadataData = try JSONSerialization.data(withJSONObject: metadata, options: [])
+            let metadataJSON = String(data: metadataData, encoding: .utf8) ?? "{}"
+            let now = ISO8601DateFormatter().string(from: Date())
 
-        // Insert knowledge base entry
-        try exec(sql: "INSERT INTO knowledge_bases (id, name, created_at) VALUES (?, ?, ?);",
-                 params: [.text(kbID), .text(kbID), .text(now)])
+            // Insert knowledge base entry
+            try exec(sql: "INSERT INTO knowledge_bases (id, name, created_at) VALUES (?, ?, ?);",
+                     params: [.text(kbID), .text(kbName), .text(now)])
 
-        // Insert each chunk
-        for (i, chunk) in chunks.enumerated() {
-            let chunkID = UUID().uuidString
-            try exec(sql: "INSERT INTO chunks (id, kb_id, chunk_index, content, metadata) VALUES (?, ?, ?, ?, ?);",
-                     params: [.text(chunkID), .text(kbID), .integer(Int64(i)), .text(chunk), .text(metadataJSON)])
-            chunkIDByIndex.append(chunkID)
-            metadataByChunkID[chunkID] = metadata
+            // Insert each chunk + build the BM25 index rows (id + metadata inline).
+            var items: [(id: String, content: String, metadata: [String: String])] = []
+            for (i, chunk) in chunks.enumerated() {
+                let chunkID = UUID().uuidString
+                try exec(sql: "INSERT INTO chunks (id, kb_id, chunk_index, content, metadata) VALUES (?, ?, ?, ?, ?);",
+                         params: [.text(chunkID), .text(kbID), .integer(Int64(i)), .text(chunk), .text(metadataJSON)])
+                var meta = metadata
+                meta["kb_id"] = kbID
+                items.append((id: chunkID, content: chunk, metadata: meta))
+            }
+
+            // Index chunks in BM25
+            retriever.addDocuments(items)
         }
-
-        // Index chunks in BM25
-        retriever.addDocuments(chunks)
     }
 
-    func search(query: String, topK: Int = 5) async throws -> [SearchResult] {
+    func search(query: String, topK: Int = 5, kbFilter: String? = nil) async throws -> [SearchResult] {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return []
         }
 
-        let results = retriever.search(query: query, topK: topK)
-
-        return results.compactMap { result in
-            guard result.index < chunkIDByIndex.count else { return nil }
-            let chunkID = chunkIDByIndex[result.index]
-            guard let meta = metadataByChunkID[chunkID] else { return nil }
-            return SearchResult(content: result.content, score: result.score, metadata: meta)
+        return queue.sync {
+            // Over-fetch when filtering so we still get topK after dropping other KBs.
+            let fetch = kbFilter == nil ? topK : topK * 4
+            let results = retriever.search(query: query, topK: fetch)
+            return results.compactMap { r -> SearchResult? in
+                if let kbFilter, r.metadata["kb_id"] != kbFilter { return nil }
+                // Drop weak/incidental matches. Chinese is tokenised per-character,
+                // so a greeting like "你好" matches any chunk containing "好" at a
+                // low score (~3) while a real question scores ~15+. Without this
+                // floor that noise reaches the model as authoritative 参考资料.
+                if r.score < Self.bm25ScoreFloor { return nil }
+                return SearchResult(content: r.content, score: r.score, metadata: r.metadata)
+            }.prefix(topK).map { $0 }
         }
     }
+
+    /// Minimum BM25 score for a chunk to count as a real match. Measured against
+    /// the user's corpus: chitchat tops out at ~3.2, real questions score ≥14.
+    private static let bm25ScoreFloor: Double = 5.0
 
     // MARK: Private
 
@@ -469,29 +518,17 @@ protocol EmbeddingProvider {
     func embed(_ text: String) async throws -> [Float]
 }
 
-// MARK: - Native Embedding (macOS 15+)
-
-@available(macOS 15.0, *)
-struct NativeEmbeddingProvider: EmbeddingProvider {
-    func embed(_ text: String) async throws -> [Float] {
-        guard let embedding = NLEmbedding.sentenceEmbedding(for: .english) else {
-            throw KBError.embeddingError("NLEmbedding not available")
-        }
-        guard let vector = embedding.vector(for: text) else {
-            throw KBError.embeddingError("Failed to create vector")
-        }
-        return vector.map { Float($0) }
-    }
-}
-
-// MARK: - OpenAI Embedding API Fallback
+// MARK: - OpenAI-Compatible Embedding API (OpenAI / SiliconFlow / DashScope …)
 
 struct OpenAIEmbeddingProvider: EmbeddingProvider {
     let apiKey: String
     let model: String
+    /// Base URL up to and including `/v1`. Defaults to OpenAI; point this at a
+    /// Chinese provider (e.g. https://api.siliconflow.cn/v1) for Chinese text.
+    var baseURL: String = "https://api.openai.com/v1"
 
     func embed(_ text: String) async throws -> [Float] {
-        guard let url = URL(string: "https://api.openai.com/v1/embeddings") else {
+        guard let url = URL(string: "\(baseURL)/embeddings") else {
             throw KBError.embeddingError("Invalid embeddings URL")
         }
         var request = URLRequest(url: url)
@@ -500,6 +537,7 @@ struct OpenAIEmbeddingProvider: EmbeddingProvider {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = ["model": model, "input": text]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 30
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               httpResponse.statusCode == 200 else {
@@ -525,39 +563,99 @@ final class EmbeddingManager {
         self.store = store
     }
 
-    func configureNative() throws {
-        guard #available(macOS 15.0, *) else {
-            throw KBError.embeddingError("macOS 15+ required for native embeddings")
-        }
-        self.provider = NativeEmbeddingProvider()
-        self.currentTier = "native"
-    }
-
     func configureOpenAI(key: String, model: String = "text-embedding-3-small") {
         self.provider = OpenAIEmbeddingProvider(apiKey: key, model: model)
         self.currentTier = "openai"
     }
 
-    func searchWithEmbedding(query: String, topK: Int = 5) async throws -> [SearchResult] {
-        guard let provider = provider else {
-            // Fallback to BM25
-            return try await store.search(query: query, topK: topK)
+    /// Configure an OpenAI-compatible embedding endpoint (SiliconFlow, DashScope,
+    /// etc.) that handles Chinese well. `baseURL` includes the `/v1` suffix.
+    func configureCompatible(key: String, model: String, baseURL: String) {
+        self.provider = OpenAIEmbeddingProvider(apiKey: key, model: model, baseURL: baseURL)
+        self.currentTier = "compatible"
+    }
+
+    /// Compute and persist embeddings for any chunks that don't have one yet.
+    /// No-op for the BM25 tier (no provider). Returns the number of chunks embedded.
+    @discardableResult
+    func embedPendingChunks() async throws -> Int {
+        guard let provider = provider else { return 0 }
+        let pending = try store.chunksMissingEmbeddings()
+        for chunk in pending {
+            let vector = try await provider.embed(chunk.content)
+            try store.updateEmbedding(chunkID: chunk.id, vector: vector)
         }
-        let queryVector = try await provider.embed(query)
+        return pending.count
+    }
+
+    func searchWithEmbedding(query: String, topK: Int = 5, kbFilter: String? = nil) async throws -> [SearchResult] {
+        guard let provider = provider else {
+            // No embedding provider configured → keyword search.
+            return try await store.search(query: query, topK: topK, kbFilter: kbFilter)
+        }
+
+        // Always compute BM25 results — they're the backstop and one half of the
+        // hybrid fusion below.
+        let keywordResults = try await store.search(query: query, topK: topK, kbFilter: kbFilter)
+
+        // Vector search only works if chunks actually have embeddings. If none do
+        // (e.g. nothing was ever embedded, or the configured key is invalid), fall
+        // back to BM25 rather than silently returning nothing.
         let allChunks = try store.allChunksWithEmbeddings()
-        var scored: [(chunk: String, metadata: [String: String], score: Float)] = []
-        for chunk in allChunks {
-            guard let emb = chunk.embedding, !emb.isEmpty else { continue }
+        let embedded = allChunks.filter { chunk in
+            (chunk.embedding?.isEmpty == false)
+                && (kbFilter == nil || chunk.metadata["kb_id"] == kbFilter)
+        }
+        guard !embedded.isEmpty else { return keywordResults }
+
+        // Embedding the query can fail (bad/mismatched API key). Fall back to BM25.
+        let queryVector: [Float]
+        do {
+            queryVector = try await provider.embed(query)
+        } catch {
+            return keywordResults
+        }
+
+        var vectorScored: [(content: String, metadata: [String: String], score: Float)] = []
+        for chunk in embedded {
+            guard let emb = chunk.embedding else { continue }
             let similarity = cosineSimilarity(queryVector, emb)
             if similarity > 0.3 {
-                scored.append((chunk.content, chunk.metadata, similarity))
+                vectorScored.append((chunk.content, chunk.metadata, similarity))
             }
         }
-        return scored
+        let vectorResults = vectorScored
             .sorted { $0.score > $1.score }
             .prefix(topK)
-            .map { SearchResult(content: $0.chunk, score: Double($0.score), metadata: $0.metadata) }
+            .map { SearchResult(content: $0.content, score: Double($0.score), metadata: $0.metadata) }
+
+        if vectorResults.isEmpty { return keywordResults }
+
+        // Hybrid: fuse keyword + vector rankings with Reciprocal Rank Fusion.
+        // RRF is rank-based so it doesn't need the two score scales to match.
+        return reciprocalRankFusion(vectorResults, keywordResults, topK: topK)
     }
+
+    /// Reciprocal Rank Fusion: score(doc) = Σ 1/(k + rank) across both lists.
+    /// Documents appearing in both rankings bubble to the top. Dedup by content.
+    private func reciprocalRankFusion(_ a: [SearchResult], _ b: [SearchResult], topK: Int, k: Double = 60) -> [SearchResult] {
+        var fused: [String: (result: SearchResult, score: Double)] = [:]
+        for list in [a, b] {
+            for (rank, r) in list.enumerated() {
+                let contribution = 1.0 / (k + Double(rank + 1))
+                if let existing = fused[r.content] {
+                    fused[r.content] = (existing.result, existing.score + contribution)
+                } else {
+                    fused[r.content] = (r, contribution)
+                }
+            }
+        }
+        return fused.values
+            .sorted { $0.score > $1.score }
+            .prefix(topK)
+            .map { SearchResult(content: $0.result.content, score: $0.score, metadata: $0.result.metadata) }
+    }
+
 
     private func cosineSimilarity(_ a: [Float], _ b: [Float]) -> Float {
         guard a.count == b.count, !a.isEmpty else { return 0 }
@@ -582,43 +680,165 @@ extension KnowledgeStore {
     }
 
     func allChunksWithEmbeddings() throws -> [ChunkWithEmbedding] {
-        var results: [ChunkWithEmbedding] = []
-        let sql = "SELECT content, embedding, metadata FROM chunks;"
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return results }
-        defer { sqlite3_finalize(stmt) }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            let content = String(cString: sqlite3_column_text(stmt, 0))
-            var embedding: [Float]?
-            if let blob = sqlite3_column_blob(stmt, 1) {
-                let count = sqlite3_column_bytes(stmt, 1) / Int32(MemoryLayout<Float>.size)
-                if count > 0 {
-                    let ptr = blob.bindMemory(to: Float.self, capacity: Int(count))
-                    embedding = Array(UnsafeBufferPointer(start: ptr, count: Int(count)))
+        queue.sync {
+            var results: [ChunkWithEmbedding] = []
+            let sql = "SELECT content, embedding, metadata, kb_id FROM chunks;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return results }
+            defer { sqlite3_finalize(stmt) }
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let content = String(cString: sqlite3_column_text(stmt, 0))
+                var embedding: [Float]?
+                if let blob = sqlite3_column_blob(stmt, 1) {
+                    let count = sqlite3_column_bytes(stmt, 1) / Int32(MemoryLayout<Float>.size)
+                    if count > 0 {
+                        let ptr = blob.bindMemory(to: Float.self, capacity: Int(count))
+                        embedding = Array(UnsafeBufferPointer(start: ptr, count: Int(count)))
+                    }
                 }
+                let metadataStr = String(cString: sqlite3_column_text(stmt, 2))
+                var metadata = (try? JSONDecoder().decode([String: String].self,
+                    from: metadataStr.data(using: .utf8) ?? Data())) ?? [:]
+                metadata["kb_id"] = sqlite3_column_text(stmt, 3).map { String(cString: $0) } ?? ""
+                results.append(ChunkWithEmbedding(content: content, embedding: embedding, metadata: metadata))
             }
-            let metadataStr = String(cString: sqlite3_column_text(stmt, 2))
-            let metadata = (try? JSONDecoder().decode([String: String].self,
-                from: metadataStr.data(using: .utf8) ?? Data())) ?? [:]
-            results.append(ChunkWithEmbedding(content: content, embedding: embedding, metadata: metadata))
+            return results
         }
-        return results
+    }
+
+    /// Total number of imported documents (one row per addDocument call).
+    func documentCount() throws -> Int {
+        queue.sync {
+            var count = 0
+            let sql = "SELECT COUNT(*) FROM knowledge_bases;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return 0 }
+            defer { sqlite3_finalize(stmt) }
+            if sqlite3_step(stmt) == SQLITE_ROW {
+                count = Int(sqlite3_column_int(stmt, 0))
+            }
+            return count
+        }
+    }
+
+    /// Cheap chunk count via COUNT(*) — avoids loading every embedding BLOB just
+    /// to call .count on the array (which the UI used to do).
+    func chunkCount() throws -> Int {
+        queue.sync {
+            var count = 0
+            let sql = "SELECT COUNT(*) FROM chunks;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return 0 }
+            defer { sqlite3_finalize(stmt) }
+            if sqlite3_step(stmt) == SQLITE_ROW {
+                count = Int(sqlite3_column_int(stmt, 0))
+            }
+            return count
+        }
+    }
+
+    struct KBRow { let id: String; let name: String; let chunkCount: Int }
+
+    /// One row per imported document, with its chunk count — for the KB list UI.
+    func listKnowledgeBases() throws -> [KBRow] {
+        queue.sync {
+            var rows: [KBRow] = []
+            let sql = """
+            SELECT kb.id, kb.name, COUNT(c.id)
+            FROM knowledge_bases kb
+            LEFT JOIN chunks c ON c.kb_id = kb.id
+            GROUP BY kb.id, kb.name
+            ORDER BY kb.created_at;
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return rows }
+            defer { sqlite3_finalize(stmt) }
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let id = String(cString: sqlite3_column_text(stmt, 0))
+                let rawName = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? id
+                let count = Int(sqlite3_column_int(stmt, 2))
+                // Pre-Batch-2 imports named the KB row after a UUID. Fall back to the
+                // source filename stored in chunk metadata so the picker reads sensibly.
+                let name = (rawName == id) ? (firstChunkFilename(kbID: id) ?? rawName) : rawName
+                rows.append(KBRow(id: id, name: name, chunkCount: count))
+            }
+            return rows
+        }
+    }
+
+    /// The `filename` recorded in the first chunk's metadata for a KB, if any.
+    /// Caller already holds `queue`; this runs a plain query without re-entering it.
+    private func firstChunkFilename(kbID: String) -> String? {
+        let sql = "SELECT metadata FROM chunks WHERE kb_id = ? LIMIT 1;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, kbID, -1, SQLITE_TRANSIENT)
+        guard sqlite3_step(stmt) == SQLITE_ROW,
+              let cStr = sqlite3_column_text(stmt, 0) else { return nil }
+        let json = String(cString: cStr)
+        guard let data = json.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let filename = obj["filename"] as? String else { return nil }
+        return filename
+    }
+
+    /// Wipe all documents + chunks from disk AND reset the in-memory index.
+    /// Without resetting the index, search would keep matching deleted content.
+    func clearAll() throws {
+        try queue.sync {
+            try exec(sql: "DELETE FROM chunks;", params: [])
+            try exec(sql: "DELETE FROM knowledge_bases;", params: [])
+            retriever = BM25Retriever()
+        }
+    }
+
+    /// Delete a single knowledge base (one imported document) and rebuild the index.
+    func deleteKnowledgeBase(id: String) throws {
+        try queue.sync {
+            try exec(sql: "DELETE FROM chunks WHERE kb_id = ?;", params: [.text(id)])
+            try exec(sql: "DELETE FROM knowledge_bases WHERE id = ?;", params: [.text(id)])
+            // Rebuild the in-memory index from what's left on disk.
+            retriever = BM25Retriever()
+            loadIndexFromDB()
+        }
+    }
+
+    /// Chunk ids + content for rows that don't yet have an embedding stored.
+    func chunksMissingEmbeddings() throws -> [(id: String, content: String)] {
+        queue.sync {
+            var results: [(id: String, content: String)] = []
+            let sql = "SELECT id, content FROM chunks WHERE embedding IS NULL;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return results }
+            defer { sqlite3_finalize(stmt) }
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let id = String(cString: sqlite3_column_text(stmt, 0))
+                let content = String(cString: sqlite3_column_text(stmt, 1))
+                results.append((id, content))
+            }
+            return results
+        }
     }
 
     func updateEmbedding(chunkID: String, vector: [Float]) throws {
-        let vectorData = vector.withUnsafeBytes { Data($0) }
-        let sql = "UPDATE chunks SET embedding = ? WHERE id = ?;"
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            throw KBError.databaseError("Failed to prepare embedding update")
-        }
-        defer { sqlite3_finalize(stmt) }
-        vectorData.withUnsafeBytes { ptr in
-            _ = sqlite3_bind_blob(stmt, 1, ptr.baseAddress, Int32(vectorData.count), nil)
-        }
-        sqlite3_bind_text(stmt, 2, chunkID, -1, nil)
-        if sqlite3_step(stmt) != SQLITE_DONE {
-            throw KBError.databaseError("Failed to update embedding")
+        try queue.sync {
+            let vectorData = vector.withUnsafeBytes { Data($0) }
+            let sql = "UPDATE chunks SET embedding = ? WHERE id = ?;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw KBError.databaseError("Failed to prepare embedding update")
+            }
+            defer { sqlite3_finalize(stmt) }
+            // SQLITE_TRANSIENT: sqlite must copy now, because step() runs after these
+            // temporary buffers (withUnsafeBytes ptr / String bridge) are gone.
+            vectorData.withUnsafeBytes { ptr in
+                _ = sqlite3_bind_blob(stmt, 1, ptr.baseAddress, Int32(vectorData.count), SQLITE_TRANSIENT)
+            }
+            sqlite3_bind_text(stmt, 2, (chunkID as NSString).utf8String, -1, SQLITE_TRANSIENT)
+            if sqlite3_step(stmt) != SQLITE_DONE {
+                throw KBError.databaseError("Failed to update embedding")
+            }
         }
     }
 }
