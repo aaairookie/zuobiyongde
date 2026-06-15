@@ -1,0 +1,21 @@
+README.md
+  s_2ac2ff4fbea799::t_af9d25d00c23d0 175-176
+  s_2ac2ff4fbea799::t_7e0877d52b9c50 9
+  s_2ac2ff4fbea799::t_fd7ceb08145356 84-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.10-trip",
+  "base_commit_sha": "07c08ab5471a406bf94decfb1e51dc4c34700844",
+  "prompts": {},
+  "sessions": {
+    "s_2ac2ff4fbea799": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "57e3dfc4-94b3-40e9-b489-c4d7129e7d8c",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "aaairookie <268561621+aaairookie@users.noreply.github.com>"
+    }
+  }
+}
