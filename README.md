@@ -6,7 +6,7 @@
 
 一款常驻菜单栏的 macOS 智能阅读 / 答题助手。选中屏幕上的任意区域，它就能自动 OCR 出文字，结合你导入的资料（PDF / Word / Markdown / TXT）做检索增强（RAG），再调用大模型给出有理有据的回答。
 
-[![CI](https://github.com/aaairookie/zuobiyongde/actions/workflows/ci.yml/badge.svg)](https://github.com/aaairookie/zuobiyongde/actions/workflows/ci.yml)
+[![CI](https://github.com/aaairookie/ScreenSage/actions/workflows/ci.yml/badge.svg)](https://github.com/aaairookie/ScreenSage/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/macOS-14.0%2B-blue)
 ![Swift](https://img.shields.io/badge/Swift-6.0-orange)
 ![Dependencies](https://img.shields.io/badge/第三方依赖-0-brightgreen)
@@ -81,8 +81,8 @@ ScreenSage 把「**看屏幕 → 提问 → 查资料 → 回答**」这条链�
 ### 一键构建并打包成 App
 
 ```bash
-git clone https://github.com/aaairookie/zuobiyongde.git
-cd zuobiyongde/ScreenSage
+git clone https://github.com/aaairookie/ScreenSage.git
+cd ScreenSage/ScreenSage
 
 # 构建 + 组装 ScreenSage.app + 代码签名（release 优化构建）
 ./build-app.sh release
@@ -172,8 +172,8 @@ open ScreenSage.app    # 或在 Finder 里双击
 ## 🧩 项目结构
 
 ```
-zuobiyongde/
-├── ScreenSage/
+ScreenSage/                            # 仓库根
+├── ScreenSage/                        # SwiftPM 包
 │   ├── Sources/ScreenSage/
 │   │   ├── ScreenSageApp.swift        # 入口 + 菜单栏 + 流水线编排
 │   │   ├── Models/ModelConfig.swift   # AppState、模型/预设配置、Keychain
